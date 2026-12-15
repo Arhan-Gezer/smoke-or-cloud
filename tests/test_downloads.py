@@ -7,7 +7,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from download_figlib import camera_of, frame_url, local_name, parse_frames, parse_sequences, select_frames
-from download_pyro_sdis import apply_curated_labels, convert_shard, normalise_label, read_curated_labels
+from download_pyro_sdis import apply_curated_labels, convert_shard, normalise_label, parse_label, read_curated_labels
 
 
 # --- FIgLib -----------------------------------------------------------------
@@ -73,6 +73,12 @@ def test_normalise_label_forces_class_zero():
     assert normalise_label("1 0.5 0.5 0.1 0.1\nbad line\n") == "0 0.5 0.5 0.1 0.1"
 
 
+def test_parse_label_reads_several_boxes_on_one_line_and_counts_bad_lines():
+    boxes, ids, bad = parse_label("0 0.1 0.1 0.2 0.2 0 0.5 0.5 0.1 0.1\n0 0.3 0.3 0.1 0.1 0.87\nbad")
+    assert boxes == ["0 0.1 0.1 0.2 0.2", "0 0.5 0.5 0.1 0.1", "0 0.3 0.3 0.1 0.1"]
+    assert ids == ["0", "0", "0"] and bad == 1
+
+
 def test_convert_shard_writes_images_labels_and_metadata(tmp_path):
     shard = tmp_path / "train-00000.parquet"
     make_shard(shard)
@@ -93,6 +99,11 @@ def make_curated_tar(path, labels):
             info = tarfile.TarInfo(f"pyro-sdis-FINAL/labels/train/{name}.txt")
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
+            # macOS AppleDouble companion: binary, not UTF-8 (this crashed the first Colab run)
+            junk = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        \xa3\xb0\xff"
+            info = tarfile.TarInfo(f"pyro-sdis-FINAL/labels/train/._{name}.txt")
+            info.size = len(junk)
+            tar.addfile(info, io.BytesIO(junk))
         img = tarfile.TarInfo("pyro-sdis-FINAL/images/train/ignored.jpg")
         img.size = 3
         tar.addfile(img, io.BytesIO(b"jpg"))

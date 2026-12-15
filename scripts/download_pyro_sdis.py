@@ -36,18 +36,31 @@ META_FIELDS = ["image_name", "hf_split", "partner", "camera", "date", "n_boxes",
                "rel_image", "rel_label"]
 
 
-def normalise_label(text):
-    """Return YOLO lines with the class id forced to 0 (single class: smoke)."""
-    lines = []
+def parse_label(text):
+    """(boxes, class_ids, unreadable_lines) of a YOLO annotation string.
+
+    Normally one box per line. A line whose token count is a multiple of 5 holds several
+    boxes (class x y w h class x y w h ...); a line with 6+ tokens that is not a multiple
+    of 5 is read as one box followed by extra values (e.g. a confidence).
+    """
+    boxes, ids, bad = [], [], 0
     for line in (text or "").strip().splitlines():
         parts = line.split()
-        if len(parts) >= 5:
-            lines.append("0 " + " ".join(parts[1:5]))
-    return "\n".join(lines)
+        if not parts:
+            continue
+        if len(parts) < 5:
+            bad += 1
+            continue
+        groups = [parts[i:i + 5] for i in range(0, len(parts), 5)] if len(parts) % 5 == 0 else [parts[:5]]
+        for g in groups:
+            ids.append(g[0])
+            boxes.append("0 " + " ".join(g[1:5]))
+    return boxes, ids, bad
 
 
-def class_ids(text):
-    return [line.split()[0] for line in (text or "").strip().splitlines() if len(line.split()) >= 5]
+def normalise_label(text):
+    """YOLO lines with the class id forced to 0 (single class: smoke)."""
+    return "\n".join(parse_label(text)[0])
 
 
 def image_bytes(value):
@@ -56,8 +69,12 @@ def image_bytes(value):
     return value
 
 
-def convert_shard(parquet_path, out_dir, hf_split, class_counter):
-    """Write the images and labels of one parquet shard. Returns metadata rows."""
+def convert_shard(parquet_path, out_dir, hf_split, class_counter, stats=None):
+    """Write the images and labels of one parquet shard. Returns metadata rows.
+
+    stats (a Counter) collects rows / rows_with_text / boxes / unreadable_lines.
+    """
+    stats = stats if stats is not None else Counter()
     out_dir = Path(out_dir)
     img_dir = out_dir / "images" / hf_split
     lbl_dir = out_dir / "labels" / hf_split
@@ -78,11 +95,13 @@ def convert_shard(parquet_path, out_dir, hf_split, class_counter):
             if not img_path.exists():
                 img_path.write_bytes(image_bytes(rec["image"]))
             raw = rec.get("annotations") or ""
-            class_counter.update(class_ids(raw))
-            label = normalise_label(raw)
-            n_boxes = len(label.splitlines()) if label else 0
+            boxes, ids, bad = parse_label(raw)
+            class_counter.update(ids)
+            stats.update(rows=1, rows_with_text=int(bool(raw.strip())), boxes=len(boxes),
+                         unreadable_lines=bad)
+            n_boxes = len(boxes)
             if n_boxes:
-                (lbl_dir / f"{stem}.txt").write_text(label + "\n")
+                (lbl_dir / f"{stem}.txt").write_text("\n".join(boxes) + "\n")
             rows.append({
                 "image_name": f"{stem}.jpg", "hf_split": hf_split,
                 "partner": rec.get("partner", ""), "camera": rec.get("camera", ""),
@@ -101,12 +120,24 @@ def write_metadata(rows, out_dir):
 
 
 def read_curated_labels(tar_path):
-    """{stem: label_text} for every label file in the curated tar (images are skipped)."""
-    labels = {}
+    """{stem: label_text} for every label file in the curated tar (images are skipped).
+
+    The archive was packed on macOS and contains AppleDouble files ("._<name>.txt") next to
+    the real labels; they are binary and are skipped, as is anything that is not UTF-8.
+    """
+    labels, skipped = {}, Counter()
     with tarfile.open(tar_path, "r|gz") as tar:
         for member in tar:
-            if member.isfile() and "/labels/" in f"/{member.name}" and member.name.endswith(".txt"):
-                labels[Path(member.name).stem] = tar.extractfile(member).read().decode()
+            if not (member.isfile() and "/labels/" in f"/{member.name}" and member.name.endswith(".txt")):
+                continue
+            if Path(member.name).name.startswith("."):
+                skipped["hidden/AppleDouble"] += 1
+                continue
+            try:
+                labels[Path(member.name).stem] = tar.extractfile(member).read().decode("utf-8")
+            except UnicodeDecodeError:
+                skipped["not UTF-8"] += 1
+    print(f"Curated archive: {len(labels)} label files read, skipped {dict(skipped) or 0}")
     return labels
 
 
@@ -150,11 +181,14 @@ def main():
     if not shards:
         raise SystemExit("No parquet shards found; the dataset layout on Hugging Face may have changed.")
 
-    rows, counter = [], Counter()
+    rows, counter, stats = [], Counter(), Counter()
     for shard in tqdm(shards, desc="Parquet shards"):
         hf_split = "val" if shard.name.startswith("val") else "train"
-        rows += convert_shard(shard, args.out, hf_split, counter)
+        rows += convert_shard(shard, args.out, hf_split, counter, stats)
+    print(f"Source annotations: {stats['rows']} rows, {stats['rows_with_text']} with annotation "
+          f"text, {stats['boxes']} boxes, {stats['unreadable_lines']} unreadable lines")
     print(f"Class ids in the source annotations: {dict(counter)} (all written as 0 = smoke)")
+    write_metadata(rows, args.out)  # written now too, so a failure below does not lose it
 
     if args.curated:
         tar_path = hf_hub_download(CURATED_REPO_ID, CURATED_FILE, repo_type="dataset",
