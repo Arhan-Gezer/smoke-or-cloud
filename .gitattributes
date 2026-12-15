@@ -1,0 +1,7 @@
+# Same line endings on Windows (VS Code) and Linux (Colab)
+* text=auto eol=lf
+
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.pdf binary

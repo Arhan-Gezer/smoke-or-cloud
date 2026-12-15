@@ -1,0 +1,34 @@
+# Datasets and everything the pipeline produces live outside git
+data/
+outputs/
+runs/
+*.tar
+*.tar.gz
+*.zip
+
+# Model weights (yolo11s.pt is downloaded into the working directory on first use)
+*.pt
+*.pth
+*.onnx
+*.pkl
+
+# Secrets
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

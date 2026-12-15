@@ -1,0 +1,121 @@
+# Smoke or Cloud
+
+COMP 4360 Digital Image Processing — final project.
+
+Camera-based wildfire detectors raise false alarms on clouds, fog and haze. This project
+keeps a YOLO smoke detector at a low confidence threshold, so it misses as little smoke as
+possible, and adds a second stage that checks every proposed box with classical
+image-processing features and a LightGBM classifier. The question is whether those
+features reject cloud and fog alarms without losing real smoke, and whether they do better
+than simply raising YOLO's own threshold.
+
+```
+image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► classical DIP features ──► LightGBM ──► smoke / false alarm
+```
+
+## Status
+
+| Part | State |
+|---|---|
+| Data download (Pyro-SDIS, FIgLib), camera-level splits | done, not yet run on the real data |
+| Stage 1: YOLO training and candidate extraction | ported from the first notebook |
+| Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below) |
+| Evaluation against a tuned YOLO baseline | rewritten |
+| Sky mask (R/B ratio + Otsu + morphology), horizon, transmission map, ablation | next step |
+| Report figures | next step |
+
+## Repository layout
+
+```
+src/                  pipeline code (run with plain python, no notebook needed)
+  config.py           paths (from environment variables) and parameters
+  boxes.py            IoU and YOLO label helpers
+  yolo_detector.py    Stage 1: train YOLO, extract candidate boxes
+  dip_features.py     Stage 2a: classical features per candidate
+  train_lgbm.py       Stage 2b: LightGBM verifier (grouped cross-validation)
+  evaluate.py         test-set comparison, PR sweep
+scripts/
+  download_pyro_sdis.py
+  download_figlib.py
+  make_splits.py      writes splits/manifest.csv
+splits/manifest.csv   which image is in which split (committed once created)
+notebooks/colab_runner.ipynb   thin runner for Colab
+tests/                pytest, runs without data or GPU
+```
+
+Data and outputs are **not** in git. Their locations come from two environment variables:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `SOC_DATA_DIR` | raw datasets | `<repo>/data` |
+| `SOC_OUTPUT_DIR` | candidates, features, models, metrics | `<repo>/outputs` |
+
+## Data
+
+| Dataset | Role | Size | Licence |
+|---|---|---|---|
+| [Pyro-SDIS](https://huggingface.co/datasets/pyronear/pyro-sdis) — 33,636 images from ~40 fixed cameras in France, smoke boxes | YOLO training; labelled true smoke and false alarms for the verifier; box-level test | ~1.4 GB | Apache-2.0 |
+| [Pyro-SDIS-FINAL](https://huggingface.co/datasets/copelandlaris/pyro-sdis-FINAL) — same images, labels curated with 3LC | replaces the noisy original labels (`--curated`) | 3.3 GB tar, only labels kept | Apache-2.0 |
+| [HPWREN FIgLib](https://www.hpwren.ucsd.edu/FIgLib/) — 528 sequences from fixed cameras in California, one frame per minute, 40 min before and after ignition | frames before ignition: smoke-free scenes with clouds/haze (false-alarm rate on unseen cameras); frames after: image-level detection rate | sample of 200 sequences ≈ 1–1.5 GB | HPWREN data-use terms, credit https://www.hpwren.ucsd.edu/ |
+
+Splits (`scripts/make_splits.py`):
+
+* Pyro-SDIS is split **by camera** into `yolo_train` 40 % / `lgbm_train` 40 % / `test` 20 % of
+  the images. `yolo_val` is carved out of the YOLO cameras by (camera, day).
+* FIgLib never enters YOLO training (no boxes). Its camera sites are divided between
+  `lgbm_train` and `test`.
+* A camera never appears on two sides. The first notebook split single images at random,
+  which put near-identical frames in training and test.
+
+YOLO starts from COCO weights (`yolo11s.pt`). Do not start from Pyronear's published smoke
+models: they were trained on Pyronear data and would leak into the test split.
+
+## Running on Colab
+
+Open `notebooks/colab_runner.ipynb` in Colab (File → Open notebook → GitHub). It mounts
+Drive, pulls this repo, downloads the data to Drive on the first run, copies it to the local
+disk and runs every stage. Add a GitHub token as the Colab secret `GH_TOKEN` first.
+
+The same steps by hand:
+
+```bash
+pip install -r requirements.txt
+python scripts/download_pyro_sdis.py --curated
+python scripts/download_figlib.py --max-sequences 200
+python scripts/make_splits.py                 # once; commit splits/manifest.csv
+python src/yolo_detector.py --train           # Stage 1
+python src/dip_features.py                    # Stage 2a
+python src/train_lgbm.py                      # Stage 2b, with yolo_conf
+python src/train_lgbm.py --no-yolo-conf       # Stage 2b, classical features only
+python src/evaluate.py
+```
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+They use synthetic data, so they run anywhere in a few seconds. Run them before every push.
+
+## Fixes compared with the first notebook
+
+* **Data:** the Roboflow fire-smoke set had boxes and class names drawn into the pixels
+  (screenshots of another detector), and random image-level splits leaked augmented copies
+  into the test set. Replaced with Pyro-SDIS and FIgLib and camera-level splits.
+* **`surround_v_diff`:** the "surround" region contained the box itself, so the contrast
+  came out about half its true value. Now a ring around the box.
+* **`dark_channel_*`:** was only the per-pixel minimum of B, G, R. Now the Dark Channel
+  Prior with a 15×15 local minimum (He et al., 2009).
+* **Hue:** a plain mean of a circular value. Now a saturation-weighted circular mean.
+* **GLCM:** 256 grey levels on a 64×64 crop left the matrix almost empty. Now 32 levels.
+* **Verifier CV:** folds are grouped by camera, and classes are weighted.
+* **Evaluation:** the baseline is YOLO with its threshold tuned on `lgbm_train`, not only the
+  raw 0.15 threshold; false alarms are also reported per smoke-free image.
+
+## Team workflow
+
+* Work on a branch, open a pull request into `main`.
+* Never commit data, model weights, outputs or API keys (`.gitignore` covers the usual paths).
+* Clear notebook outputs before committing.
+* Run `pytest` before pushing.
