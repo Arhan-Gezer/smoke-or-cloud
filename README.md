@@ -2,6 +2,10 @@
 
 COMP 4360 Digital Image Processing — final project.
 
+> **Team members: start with [KURULUM.md](KURULUM.md)** (Turkish). It covers repository and
+> Colab access, first run, local setup, the git workflow, what must not be done, and common
+> errors. You can also hand it to a coding agent to set things up.
+
 Camera-based wildfire detectors raise false alarms on clouds, fog and haze. This project
 keeps a YOLO smoke detector at a low confidence threshold, so it misses as little smoke as
 possible, and adds a second stage that checks every proposed box with classical
@@ -18,7 +22,7 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 | Part | State |
 |---|---|
 | Data download (Pyro-SDIS v2.0, FIgLib sample) | done on Colab; archive on Drive |
-| Splits by camera site (`splits/manifest.csv`) | to be regenerated with site grouping and committed |
+| Splits by camera site (`splits/manifest.csv`, 16,292 images, 41 Pyro-SDIS sites) | committed; do not regenerate |
 | Stage 1: YOLO training and candidate extraction | ported from the first notebook |
 | Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below) |
 | Evaluation against a tuned YOLO baseline | rewritten |
@@ -126,7 +130,9 @@ They use synthetic data, so they run anywhere in a few seconds. Run them before 
 
 ## Team workflow
 
-* Work on a branch, open a pull request into `main`.
+Full step-by-step guide, rules and troubleshooting: [KURULUM.md](KURULUM.md).
+
+* Work on a branch, open a pull request into `main`. Commit messages in Turkish, short.
 * Never commit data, model weights, outputs or API keys (`.gitignore` covers the usual paths).
 * Clear notebook outputs before committing.
 * Run `pytest` before pushing.
