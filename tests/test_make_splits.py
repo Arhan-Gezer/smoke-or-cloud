@@ -63,6 +63,27 @@ def test_camera_site_drops_viewing_direction():
     assert camera_site(cams).tolist() == ["brison", "brison", "mont-agel", "lookout"]
 
 
+def test_camera_site_drops_unit_numbers_too():
+    cams = pd.Series(["nemours-100", "nemours-01-100", "nemours-02-25", "salaunes-2-90", "peumo18"])
+    assert camera_site(cams).tolist() == ["nemours", "nemours", "nemours", "salaunes", "peumo18"]
+
+
+def test_tower_under_two_partners_and_unit_numbers_lands_in_one_split():
+    meta = fake_pyro()
+    rows = []
+    for k, (partner, camera) in enumerate([("force-06", "courmettes-80"), ("sdis-07", "courmettes-160"),
+                                           ("sdis-07", "courmettes-01-212")] * 60):
+        rows.append({"image_name": f"courm{k}.jpg", "partner": partner, "camera": camera,
+                     "date": f"2023-10-1{k % 5}T10-00-00", "n_boxes": 1,
+                     "rel_image": f"images/train/courm{k}.jpg", "rel_label": f"labels/train/courm{k}.txt"})
+    meta = pd.concat([meta, pd.DataFrame(rows)], ignore_index=True)
+    m = pyro_manifest(meta)
+    check_no_leak(m)
+    tower = m[m["image_name"].str.startswith("courm")]
+    assert set(tower["group"]) == {"courmettes"}
+    assert tower["split"].replace({"yolo_val": "yolo_train"}).nunique() == 1
+
+
 def test_both_directions_of_a_tower_land_in_the_same_split():
     meta = fake_pyro()
     m = pyro_manifest(meta)

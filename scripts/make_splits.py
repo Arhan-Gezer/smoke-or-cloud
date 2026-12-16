@@ -1,12 +1,15 @@
 """Build splits/manifest.csv: which image goes to which split.
 
 Rules
-  * Pyro-SDIS is split by camera site. Pyronear camera names end with the viewing
-    direction in degrees ("brison-20", "brison-110" are two cameras on the same tower),
-    so the direction is dropped and every camera of a tower goes to the same one of
-    yolo_train / lgbm_train / test. Neighbouring views of one tower share weather and can
-    see the same smoke plume; splitting by camera alone would leak it into the test set.
-  * yolo_val is carved out of the yolo_train sites by (site, day), for early stopping.
+  * Pyro-SDIS is split by tower. Pyronear camera names end with the viewing direction
+    in degrees ("brison-20", "brison-110" are two cameras on the same tower). Some towers
+    also carry a unit number before it ("nemours-01-100", "salaunes-2-90"), and one tower
+    appears under two partners ("force-06/courmettes" and "sdis-07/courmettes" have the same
+    four cameras). So the tower key is the camera name with every trailing number removed,
+    without the partner, and every camera of a tower goes to the same one of
+    yolo_train / lgbm_train / test. Views of one tower share the background and weather and
+    can see the same smoke plume; splitting them would leak it into the test set.
+  * yolo_val is carved out of the yolo_train towers by (tower, day), for early stopping.
   * FIgLib has no boxes, so it never enters YOLO training. Its sites are divided
     between lgbm_train (smoke-free frames become labelled false alarms for the
     verifier) and test (false-alarm rate on unseen cameras).
@@ -49,8 +52,11 @@ def assign_groups(sizes, ratios, seed=RANDOM_SEED):
 
 
 def camera_site(camera):
-    """'brison-110' -> 'brison': drop the trailing viewing direction (degrees)."""
-    return camera.astype(str).str.replace(r"-\d+$", "", regex=True)
+    """Tower key of a camera: drop every trailing number (unit number and viewing direction).
+
+    'brison-110' -> 'brison', 'nemours-01-100' -> 'nemours', 'salaunes-2-90' -> 'salaunes'.
+    """
+    return camera.astype(str).str.replace(r"(-\d+)+$", "", regex=True)
 
 
 def pyro_manifest(meta, ratios=SPLIT_RATIOS, val_fraction=YOLO_VAL_FRACTION, root="raw/pyro_sdis"):
@@ -59,7 +65,8 @@ def pyro_manifest(meta, ratios=SPLIT_RATIOS, val_fraction=YOLO_VAL_FRACTION, roo
         "rel_path": root + "/" + meta["rel_image"],
         "label_rel_path": [f"{root}/{p}" if isinstance(p, str) and p else "" for p in meta["rel_label"]],
         "source": "pyro_sdis",
-        "group": meta["partner"].astype(str) + "/" + camera_site(meta["camera"]),
+        # no partner prefix: the same tower can be listed under two partners
+        "group": camera_site(meta["camera"]),
         "has_boxes": meta["n_boxes"] > 0,
         "has_smoke": meta["n_boxes"] > 0,
     })
@@ -113,9 +120,9 @@ def main():
     args = parser.parse_args()
 
     pyro_meta = pd.read_csv(PYRO_DIR / "metadata.csv", keep_default_na=False)
-    cameras = (pyro_meta["partner"] + "/" + pyro_meta["camera"]).nunique()
-    sites = (pyro_meta["partner"] + "/" + camera_site(pyro_meta["camera"])).nunique()
-    print(f"Pyro-SDIS: {cameras} cameras on {sites} sites (splits are made by site)")
+    cameras = pyro_meta["camera"].nunique()
+    towers = camera_site(pyro_meta["camera"]).nunique()
+    print(f"Pyro-SDIS: {cameras} cameras on {towers} towers (splits are made by tower)")
     parts = [pyro_manifest(pyro_meta)]
     figlib_meta = FIGLIB_DIR / "metadata.csv"
     if figlib_meta.exists():

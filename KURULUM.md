@@ -98,6 +98,9 @@ Drive'ınızda en az **3 GB boş yer** olsun.
 ### 2.3 Sonraki hücreler
 - **Make the splits: ÇALIŞTIRMAYIN.** Bölme listesi (`splits/manifest.csv`) repo'da hazır.
   Yeniden üretmek herkesin sonuçlarını karşılaştırılamaz yapar.
+  Liste 16 Aralık'ta bir kez düzeltildi: aynı kulenin farklı adları (ör. `nemours` ve
+  `nemours-01`) farklı bölmelere düşüyordu. O tarihten önce üretilmiş YOLO ağırlıkları,
+  aday ve özellik dosyaları geçersiz; "Get the code" hücresiyle güncel listeyi çekin.
 - **Stage 1 / Stage 2 / Evaluation:** eğitim ekipte koordineli yapılıyor. Kimin ne zaman
   eğitim çalıştıracağını Arhan'la konuşun. Çıktılar sizin Drive'ınızdaki
   `smoke-or-cloud/outputs` klasörüne yazılır. YOLO eğitimi ve aday çıkarma T4'te tahminen

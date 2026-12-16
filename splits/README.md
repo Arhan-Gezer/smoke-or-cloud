@@ -13,6 +13,13 @@ change, say so in the commit message, because every result before that commit is
 comparable.
 
 Columns: `image_name, rel_path, label_rel_path, source, group, has_boxes, has_smoke, split`.
-Paths are relative to `SOC_DATA_DIR`. `group` is the camera site: `partner/site` for
-Pyro-SDIS (the viewing direction at the end of the camera name is dropped) and `figlib/site`
-for FIgLib. A group never appears in more than one of `yolo_*`, `lgbm_train`, `test`.
+Paths are relative to `SOC_DATA_DIR`. `group` is the tower for Pyro-SDIS: the camera name
+without the partner and without its trailing numbers (unit number and viewing direction),
+e.g. `nemours-01-100` -> `nemours`. For FIgLib it is `figlib/site`. A group never appears in
+more than one of `yolo_*`, `lgbm_train`, `test`.
+
+History: regenerated on 16.12.2026. The first version used `partner/site` with only the
+viewing direction removed, so 7 towers (e.g. `nemours` / `nemours-01`, and Courmettes listed
+under two partners) were on two sides. The images and their order did not change, only
+`group` and `split` of the Pyro-SDIS rows. Results produced before that commit are not
+comparable.

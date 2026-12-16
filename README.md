@@ -22,11 +22,11 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 | Part | State |
 |---|---|
 | Data download (Pyro-SDIS v2.0, FIgLib sample) | done on Colab; archive on Drive |
-| Splits by camera site (`splits/manifest.csv`, 16,292 images, 41 Pyro-SDIS sites) | committed; do not regenerate |
-| Stage 1: YOLO training and candidate extraction | ported from the first notebook |
+| Splits by tower (`splits/manifest.csv`, 16,292 images, 26 Pyro-SDIS towers) | committed, fixed on 16.12.2026 (see Splits); do not regenerate |
+| Stage 1: YOLO training and candidate extraction | ported; the first run used the leaky split and must be repeated |
 | Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below) |
 | Evaluation against a tuned YOLO baseline | rewritten |
-| Sky mask (R/B ratio + Otsu + morphology), horizon, transmission map, ablation | next step |
+| Sky mask, horizon, transmission map, histogram features, CLAHE, ablation | planned, GitHub issues #10–#19 |
 | Report figures | next step |
 
 ## Repository layout
@@ -70,14 +70,20 @@ negatives this project is about.
 
 Splits (`scripts/make_splits.py`):
 
-* Pyro-SDIS is split **by camera site** into `yolo_train` 40 % / `lgbm_train` 40 % / `test` 20 %
+* Pyro-SDIS is split **by tower** into `yolo_train` 40 % / `lgbm_train` 40 % / `test` 20 %
   of the images. Camera names end with the viewing direction (`brison-20`, `brison-110` are two
-  cameras on one tower); the direction is dropped so all views of a tower stay on one side.
-  `yolo_val` is carved out of the YOLO sites by (site, day).
+  cameras on one tower), and some towers have a unit number before it (`nemours-01-100`).
+  Every trailing number is dropped, and the partner is ignored, because one tower is listed
+  under two partners with the same four cameras (`force-06/courmettes`, `sdis-07/courmettes`).
+  The 213 camera entries come down to 26 towers. `yolo_val` is carved out of the YOLO towers
+  by (tower, day).
 * FIgLib never enters YOLO training (no boxes). Its sites are divided between `lgbm_train`
   and `test`.
-* A site never appears on two sides. The first notebook split single images at random,
+* A tower never appears on two sides. The first notebook split single images at random,
   which put near-identical frames in training and test.
+* The first version of `make_splits.py` (until 16.12.2026) kept the partner and the unit
+  number in the key, so 7 towers were on two sides and 555 of the 2,476 Pyro-SDIS test images
+  (22 %) came from towers seen in training. Results produced before that fix are not valid.
 
 YOLO starts from COCO weights (`yolo11s.pt`). Do not start from Pyronear's published smoke
 models: they were trained on Pyronear data and would leak into the test split.
@@ -117,14 +123,14 @@ They use synthetic data, so they run anywhere in a few seconds. Run them before 
 
 * **Data:** the Roboflow fire-smoke set had boxes and class names drawn into the pixels
   (screenshots of another detector), and random image-level splits leaked augmented copies
-  into the test set. Replaced with Pyro-SDIS and FIgLib and site-level splits.
+  into the test set. Replaced with Pyro-SDIS and FIgLib and tower-level splits.
 * **`surround_v_diff`:** the "surround" region contained the box itself, so the contrast
   came out about half its true value. Now a ring around the box.
 * **`dark_channel_*`:** was only the per-pixel minimum of B, G, R. Now the Dark Channel
   Prior with a 15×15 local minimum (He et al., 2009).
 * **Hue:** a plain mean of a circular value. Now a saturation-weighted circular mean.
 * **GLCM:** 256 grey levels on a 64×64 crop left the matrix almost empty. Now 32 levels.
-* **Verifier CV:** folds are grouped by camera, and classes are weighted.
+* **Verifier CV:** folds are grouped by tower (FIgLib: by site), and classes are weighted.
 * **Evaluation:** the baseline is YOLO with its threshold tuned on `lgbm_train`, not only the
   raw 0.15 threshold; false alarms are also reported per smoke-free image.
 
