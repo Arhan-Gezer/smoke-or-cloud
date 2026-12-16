@@ -13,5 +13,6 @@ change, say so in the commit message, because every result before that commit is
 comparable.
 
 Columns: `image_name, rel_path, label_rel_path, source, group, has_boxes, has_smoke, split`.
-Paths are relative to `SOC_DATA_DIR`. `group` is the camera (Pyro-SDIS) or camera site
-(FIgLib); a group never appears in more than one of `yolo_*`, `lgbm_train`, `test`.
+Paths are relative to `SOC_DATA_DIR`. `group` is the camera site: `partner/site` for
+Pyro-SDIS (the viewing direction at the end of the camera name is dropped) and `figlib/site`
+for FIgLib. A group never appears in more than one of `yolo_*`, `lgbm_train`, `test`.

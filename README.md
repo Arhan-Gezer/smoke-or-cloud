@@ -17,7 +17,8 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 
 | Part | State |
 |---|---|
-| Data download (Pyro-SDIS, FIgLib), camera-level splits | done, not yet run on the real data |
+| Data download (Pyro-SDIS v2.0, FIgLib sample) | done on Colab; archive on Drive |
+| Splits by camera site (`splits/manifest.csv`) | to be regenerated with site grouping and committed |
 | Stage 1: YOLO training and candidate extraction | ported from the first notebook |
 | Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below) |
 | Evaluation against a tuned YOLO baseline | rewritten |
@@ -54,17 +55,24 @@ Data and outputs are **not** in git. Their locations come from two environment v
 
 | Dataset | Role | Size | Licence |
 |---|---|---|---|
-| [Pyro-SDIS](https://huggingface.co/datasets/pyronear/pyro-sdis) — 33,636 images from ~40 fixed cameras in France, smoke boxes | YOLO training; labelled true smoke and false alarms for the verifier; box-level test | ~1.4 GB | Apache-2.0 |
-| [Pyro-SDIS-FINAL](https://huggingface.co/datasets/copelandlaris/pyro-sdis-FINAL) — same images, labels curated with 3LC | replaces the noisy original labels (`--curated`) | 3.3 GB tar, only labels kept | Apache-2.0 |
+| [Pyro-SDIS v2.0](https://huggingface.co/datasets/pyronear/pyro-sdis) — 12,378 images from fixed cameras in France (2023–2025): 10,744 with smoke boxes (12,137 boxes) and 1,634 **false positives of the Pyronear detection system** with no boxes; at most 10 images per smoke sequence | YOLO training; true smoke and real false alarms for the verifier; box-level test | ~1.3 GB | Apache-2.0 |
 | [HPWREN FIgLib](https://www.hpwren.ucsd.edu/FIgLib/) — 528 sequences from fixed cameras in California, one frame per minute, 40 min before and after ignition | frames before ignition: smoke-free scenes with clouds/haze (false-alarm rate on unseen cameras); frames after: image-level detection rate | sample of 200 sequences ≈ 1–1.5 GB | HPWREN data-use terms, credit https://www.hpwren.ucsd.edu/ |
+
+Not used: [Pyro-SDIS-FINAL](https://huggingface.co/datasets/copelandlaris/pyro-sdis-FINAL), a
+3LC-curated relabelling of Pyro-SDIS **v1.0** (33,636 images). Only 56 % of the v2.0 file names
+exist in it, so its labels cannot replace the v2.0 ones (`download_pyro_sdis.py --curated`
+checks this and stops). v2.0 is kept because its false-positive images are exactly the hard
+negatives this project is about.
 
 Splits (`scripts/make_splits.py`):
 
-* Pyro-SDIS is split **by camera** into `yolo_train` 40 % / `lgbm_train` 40 % / `test` 20 % of
-  the images. `yolo_val` is carved out of the YOLO cameras by (camera, day).
-* FIgLib never enters YOLO training (no boxes). Its camera sites are divided between
-  `lgbm_train` and `test`.
-* A camera never appears on two sides. The first notebook split single images at random,
+* Pyro-SDIS is split **by camera site** into `yolo_train` 40 % / `lgbm_train` 40 % / `test` 20 %
+  of the images. Camera names end with the viewing direction (`brison-20`, `brison-110` are two
+  cameras on one tower); the direction is dropped so all views of a tower stay on one side.
+  `yolo_val` is carved out of the YOLO sites by (site, day).
+* FIgLib never enters YOLO training (no boxes). Its sites are divided between `lgbm_train`
+  and `test`.
+* A site never appears on two sides. The first notebook split single images at random,
   which put near-identical frames in training and test.
 
 YOLO starts from COCO weights (`yolo11s.pt`). Do not start from Pyronear's published smoke
@@ -72,15 +80,18 @@ models: they were trained on Pyronear data and would leak into the test split.
 
 ## Running on Colab
 
-Open `notebooks/colab_runner.ipynb` in Colab (File → Open notebook → GitHub). It mounts
-Drive, pulls this repo, downloads the data to Drive on the first run, copies it to the local
-disk and runs every stage. Add a GitHub token as the Colab secret `GH_TOKEN` first.
+Open `notebooks/colab_runner.ipynb` in Colab (File → Open notebook → GitHub) and run the
+cells one by one. It mounts Drive and pulls this repo. On the first run it downloads the
+datasets to the session's local disk and saves them to Drive as one archive
+(`MyDrive/smoke-or-cloud/data/raw_snapshot.tar`); every later session unpacks that archive in
+about a minute. Models and metrics are written to `MyDrive/smoke-or-cloud/outputs`.
+Add a GitHub token as the Colab secret `GH_TOKEN` first.
 
 The same steps by hand:
 
 ```bash
 pip install -r requirements.txt
-python scripts/download_pyro_sdis.py --curated
+python scripts/download_pyro_sdis.py
 python scripts/download_figlib.py --max-sequences 200
 python scripts/make_splits.py                 # once; commit splits/manifest.csv
 python src/yolo_detector.py --train           # Stage 1
@@ -102,7 +113,7 @@ They use synthetic data, so they run anywhere in a few seconds. Run them before 
 
 * **Data:** the Roboflow fire-smoke set had boxes and class names drawn into the pixels
   (screenshots of another detector), and random image-level splits leaked augmented copies
-  into the test set. Replaced with Pyro-SDIS and FIgLib and camera-level splits.
+  into the test set. Replaced with Pyro-SDIS and FIgLib and site-level splits.
 * **`surround_v_diff`:** the "surround" region contained the box itself, so the contrast
   came out about half its true value. Now a ring around the box.
 * **`dark_channel_*`:** was only the per-pixel minimum of B, G, R. Now the Dark Channel

@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from make_splits import assign_groups, check_no_leak, figlib_manifest, pyro_manifest
+from make_splits import assign_groups, camera_site, check_no_leak, figlib_manifest, pyro_manifest
 
 
 def fake_pyro(n_cameras=20, seed=0):
@@ -11,8 +11,8 @@ def fake_pyro(n_cameras=20, seed=0):
     for c in range(n_cameras):
         for i in range(int(rng.integers(20, 200))):
             day = f"2024-0{1 + i % 3}-1{i % 5}"
-            rows.append({"image_name": f"cam{c}_{i}.jpg", "partner": f"sdis-0{c % 3}",
-                         "camera": f"cam{c}", "date": f"{day}T10-00-00",
+            rows.append({"image_name": f"cam{c}_{i}.jpg", "partner": f"sdis-0{(c // 2) % 3}",
+                         "camera": f"tower{c // 2}-{20 + 90 * (c % 2)}", "date": f"{day}T10-00-00",
                          "n_boxes": int(rng.random() < 0.8),
                          "rel_image": f"images/train/cam{c}_{i}.jpg",
                          "rel_label": f"labels/train/cam{c}_{i}.txt"})
@@ -56,3 +56,16 @@ def test_figlib_goes_to_lgbm_and_test_only():
     check_no_leak(m)
     assert set(m["split"]) == {"lgbm_train", "test"}
     assert not m["has_boxes"].any()
+
+
+def test_camera_site_drops_viewing_direction():
+    cams = pd.Series(["brison-20", "brison-110", "mont-agel-290", "lookout"])
+    assert camera_site(cams).tolist() == ["brison", "brison", "mont-agel", "lookout"]
+
+
+def test_both_directions_of_a_tower_land_in_the_same_split():
+    meta = fake_pyro()
+    m = pyro_manifest(meta)
+    tower = meta["camera"].str.split("-").str[0]
+    side = m["split"].replace({"yolo_val": "yolo_train"})
+    assert side.groupby(tower.values).nunique().max() == 1

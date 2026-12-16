@@ -1,18 +1,21 @@
 """Download Pyro-SDIS from Hugging Face and write it in Ultralytics YOLO layout.
 
 Source: https://huggingface.co/datasets/pyronear/pyro-sdis (Apache-2.0, ~1.3 GB of parquet).
+Version 2.0 (2026): 12,378 images, 10,744 with smoke, 1,634 false positives of the Pyronear
+system with empty annotations.
 Result (under --out, default $SOC_DATA_DIR/raw/pyro_sdis):
 
     images/{train,val}/<image_name>.jpg
     labels/{train,val}/<image_name>.txt     only for images that contain smoke
     metadata.csv                            image_name, partner, camera, date, n_boxes, paths
 
---curated replaces the labels with the 3LC-curated release
-(https://huggingface.co/datasets/copelandlaris/pyro-sdis-FINAL, a 3.3 GB tar that also holds
-the images; only its label files are used). The script stops if the file names of the two
-releases do not match.
+--curated replaces the labels with the 3LC-curated relabelling of v1.0
+(https://huggingface.co/datasets/copelandlaris/pyro-sdis-FINAL, a 3.3 GB tar; only its label
+files are used). It does NOT fit v2.0: only ~56 % of the v2.0 file names exist in it, so the
+script stops without touching the labels. Kept for reference only.
 
-Run on Colab with SOC_DATA_DIR pointing at Google Drive. Re-running skips files that exist.
+On Colab the notebook runs this with SOC_DATA_DIR on the local disk and then archives raw/ to
+Drive. Re-running skips images that already exist.
 """
 import argparse
 import csv
