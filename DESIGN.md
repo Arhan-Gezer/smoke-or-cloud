@@ -1,6 +1,6 @@
 # Duman mı Bulut mu: tasarım belgesi
 
-Son güncelleme: 16.12.2026 · Teslim ve sunum: 23.12.2026
+Son güncelleme: 20.12.2026 · Sunum: 23.12.2026 (10–15 dk) · Zip sunumdan önce yüklenir
 
 Bu dosya projede **ne yapacağımızı, nasıl ve neden** yapacağımızı anlatır. Ekip üyeleri ve
 kullandıkları yapay zekâ ajanları için başvuru kaynağıdır. Bir işe başlamadan önce ilgili
@@ -58,7 +58,7 @@ Doğrulayıcı YOLO'yu geçemezse bu da bir sonuçtur: sayılar olduğu gibi rap
 ablasyon ve hata analiziyle açıklanır. Sonucu iyi göstermek için bölme, eşik ya da test seti
 değiştirilmez.
 
-**Kapsam dışı.** Alev tespiti, video ya da zamansal model (opsiyonel #37 hariç), gerçek
+**Kapsam dışı.** Alev tespiti, video ya da zamansal model, gerçek
 zamanlı çalışma, yeni veri etiketleme, piksel düzeyinde duman segmentasyonu.
 
 ## 2. Teslim, puanlama ve takvim
@@ -70,7 +70,7 @@ zamanlı çalışma, yeni veri etiketleme, piksel düzeyinde duman segmentasyonu
   `presentation.pdf`. **Sunumdan önce** yüklenir; geç teslim notlanmaz.
 - Puanlama: sunum 50, rapor 30, özgünlük ve emek 20.
 - Rapor en az 5 sayfa, yapısı sabit ([bölüm 7](#7-rapor-ve-sunum-planı)), kaynaklar APA.
-- Kendi fikrimiz olan konu için hoca onayı şart (#1).
+- Hoca konuyu onayladı. Sunum 10–15 dakika. Grup adı henüz belirlenmedi (#1).
 
 Şartnamenin istediği DIP başlıkları ve bizdeki karşılıkları:
 
@@ -84,15 +84,16 @@ zamanlı çalışma, yeni veri etiketleme, piksel düzeyinde duman segmentasyonu
 | Histogram operations | Kutu ile çevresi arasında histogram mesafeleri | planlı (#13) |
 | Intensity transformations | CLAHE ön işleme | planlı (#14) |
 
-Takvim. Milestone bir son tarihtir, başlangıç değil.
+Takvim (20.12.2026'da yeniden yapıldı). İlk plandaki 17 ve 19 Aralık hedefleri ilerleme
+olmadan geçti; iki iş günü kaldı. Panodaki milestone'lar eski tarihleri taşır, geçerli plan
+bu tablodur.
 
-| Milestone | Son gün | Bitmiş olması gereken |
-|---|---|---|
-| M1 Temel hat | 17 Ara | YOLO eğitildi, adaylar paylaşıldı, zincir uçtan uca çalıştı, özellik kodu modüllere bölündü, rapor ve slayt iskeleti hazır |
-| M2 Özellikler dondu | 19 Ara | Yeni DIP özellikleri birleştirildi. Bu tarihten sonra yeni özellik eklenmez |
-| M3 Deneyler ve figürler | 20 Ara | Ablasyon, PR eğrisi, karışıklık matrisi, özellik önemi, hata vakaları, bütün figürler |
-| M4 Rapor ve slayt taslağı | 21 Ara | Raporun bütün bölümleri ve slaytlar dolu |
-| M5 Teslim | 22 Ara | `report.pdf`, `presentation.pdf`, zip yüklendi; iki prova yapıldı |
+| Gün | Bitmiş olması gereken |
+|---|---|
+| 20 Ara Pazar gece | YOLO düzeltilmiş bölmeyle yeniden eğitildi, adaylar üretildi ve Drive'da paylaşıldı; işler bölüşüldü |
+| 21 Ara Pazartesi | Yeni DIP özellikleri (#10–#14), temel hat ve deneyler (#5, #18–#22) çalıştı, sayılar `docs/deneyler.md`'de. Rapor iskeleti, Introduction, Methodology 4.2, Experimental Setup ve literatür yazıldı; slayt iskeleti hazır. **Bu günden sonra yeni özellik eklenmez** |
+| 22 Ara Salı | Hata vakaları, Results, Discussion, Conclusion, Abstract ve slaytlar bitti; canlı demo (yetiştiyse) ve yedeği denendi; prova yapıldı; `report.pdf`, `presentation.pdf` hazır; zip yüklendi |
+| 23 Ara Çarşamba | Sunum |
 
 ## 3. Sistem akışı
 
@@ -122,6 +123,7 @@ girmez. Komut sırası:
 
 ```
 python src/yolo_detector.py --train --epochs 25 --batch 32   # Colab GPU, ~35 dk
+python src/yolo_detector.py                                   # yalnız adaylar, eğitilmiş ağırlıkla (~5 dk)
 python src/dip_features.py
 python src/train_lgbm.py
 python src/train_lgbm.py --no-yolo-conf
@@ -135,7 +137,7 @@ python src/evaluate.py
 | Kaynak | İçerik | Bizdeki rolü |
 |---|---|---|
 | **Pyro-SDIS v2.0** (Pyronear, Hugging Face `pyronear/pyro-sdis`) | 12.378 görsel (incelenen örneklerde 1280×720). 10.744'ü dumanlı (12.137 YOLO kutusu). 1.634'ü dumansız: Pyronear sisteminin gerçek yanlış alarmları | YOLO eğitimi, doğrulayıcı eğitimi, test |
-| **FIgLib** (HPWREN) | 200 yangın dizisinden örneklenmiş 3.914 kare, genişlik 1280'e küçültülmüş. Kutu yok; yalnızca "tutuşmadan önce / sonra" bilgisi var | Dumansız kareler negatif örnek; tutuşma sonrası kareler görüntü düzeyinde tespit oranı için |
+| **FIgLib** (HPWREN) | 200 yangın dizisinden örneklenmiş 3.914 kare, genişlik 1280'e küçültülmüş. Kutu yok; yalnızca "tutuşmadan önce / sonra" bilgisi var | Yalnız test (K15): dumansız karelerde yanlış alarm oranı, tutuşma sonrası karelerde görüntü düzeyinde tespit oranı |
 
 Dosya adları bilgi taşır:
 
@@ -159,9 +161,8 @@ Sütunlar: `image_name, rel_path, label_rel_path, source, group, has_boxes, has_
 | `yolo_train` | Pyro-SDIS | 4.207 | 3.911 | 10 kule (`yolo_val` ile ortak) |
 | `yolo_val` | Pyro-SDIS | 742 | 498 | |
 | `lgbm_train` | Pyro-SDIS | 4.954 | 4.361 | 8 kule |
-| `lgbm_train` | FIgLib | 1.958 | 984 | 17 site |
 | `test` | Pyro-SDIS | 2.475 | 1.974 | 8 kule |
-| `test` | FIgLib | 1.956 | 973 | 16 site |
+| `test` | FIgLib | 3.914 | 1.957 | 33 site |
 
 Kurallar:
 
@@ -169,8 +170,8 @@ Kurallar:
   anahtarı, kamera adından sondaki bütün sayılar atılarak ve kuruluş adı yok sayılarak
   bulunur (213 kamera kaydı → 26 kule).
 - `yolo_val`, YOLO tarafındaki kulelerden (kule, gün) bazında ayrılır; erken durdurma içindir.
-- FIgLib YOLO eğitimine girmez (kutusu yok). Siteleri `lgbm_train` ile `test` arasında
-  bölünür.
+- FIgLib eğitime hiç girmez, tamamı `test`'tedir (K15). Testte Pyro-SDIS (aynı ülke, görülmemiş
+  kuleler) ve FIgLib (başka ülke, başka kameralar) sonuçları ayrı raporlanır.
 - Üç taraf ayrıdır çünkü YOLO kendi eğitim görsellerinde olduğundan iyi çalışır. Doğrulayıcı,
   YOLO'nun görmediği görsellerin adaylarıyla eğitilmelidir ki testteki aday dağılımına
   benzesin.
@@ -193,13 +194,17 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
 
 - `yolo11s.pt` (COCO) ağırlığından ince ayar, tek sınıf (`smoke`). Ayarlar `src/config.py`'de:
   `YOLO_IMG_SIZE = 640`, `YOLO_CONF_THRESHOLD = 0.15`, `YOLO_IOU_NMS = 0.45`,
-  `YOLO_INCLUDE_NEGATIVES = False`, `RANDOM_SEED = 42`.
+  `YOLO_PATIENCE = 0` (erken durdurma kapalı), `YOLO_INCLUDE_NEGATIVES = False`,
+  `RANDOM_SEED = 42`.
 - `generate_candidates(split)` her aday için bir satır yazar:
   `image_name, rel_path, label_rel_path, source, group, has_boxes, has_smoke, img_w, img_h,
   x1, y1, x2, y2, yolo_conf, max_gt_iou, target`. Kutu koordinatları piksel cinsindendir.
-- `{split}_meta.json`: görsel sayısı ve gerçek kutu sayısı (recall paydası).
-- Eksik: aday kapsama oranı (gerçek kutuların yüzde kaçı en az bir adayla yakalandı)
-  yazdırılmıyor. Bu, doğrulayıcının ulaşabileceği recall tavanıdır. Planlı (#4).
+- Aday üretiminin sonunda **kapsama oranı** yazdırılır: gerçek kutuların yüzde kaçı en az bir
+  adayla (IoU ≥ 0.30) yakalandı. Doğrulayıcı aday eleyebilir ama yeni kutu üretemez; bu oran
+  son sistemin recall tavanıdır. Görüntü alanının %0.05'inden küçük kutular
+  (`SMALL_BOX_AREA_FRAC`) için ayrıca yazdırılır; 640 giriş boyutunun bedeli burada görünür (K14).
+- `{split}_meta.json`: `images`, `gt_boxes` (recall paydası), `covered`, `small`,
+  `small_covered` ve hesabın ayarları.
 
 ### 5.2 Aşama 2a: `src/dip_features.py` (var, 28 özellik)
 
@@ -222,7 +227,7 @@ Bugün bütün özellikler tek fonksiyondadır (`extract_roi_dip_features`). Hed
 - Girdi: `lgbm_train_features.csv`, `target`'ı NaN olmayan satırlar.
 - LightGBM ikili sınıflandırma: 150 ağaç, `learning_rate 0.04`, `num_leaves 15`,
   `max_depth 4`, `class_weight="balanced"`.
-- 5 katlı `StratifiedGroupKFold`, gruplar `group` sütunudur (kule ya da FIgLib sitesi). Aynı
+- 5 katlı `StratifiedGroupKFold`, gruplar `group` sütunudur (kule). Aynı
   kulenin adayları bir katın iki yanına düşmez.
 - Karar eşiği kat dışı (OOF) tahminlerde F1'i en yüksek yapan değerdir; meta dosyasına
   yazılır.
@@ -259,80 +264,59 @@ Bugün bütün özellikler tek fonksiyondadır (`extract_roi_dip_features`). Hed
 
 ## 6. Planlanan işler: teknik tasarım
 
-### 6.1 Özellik paketi `src/features/` (#6)
+### 6.1 Yeni özelliklerin yeri (#6, sadeleştirilmiş)
 
-Üç kişi aynı anda tek fonksiyona özellik eklerse her PR çakışır. Bu yüzden özellik kodu
-gruplara göre dosyalara bölünür. **Yeni özellik eklemek = yeni dosya + listeye bir satır.**
+Takvim kısaldığı için mevcut 28 özellik yeniden düzenlenmez: `src/dip_features.py`'de olduğu
+gibi kalır ve değerleri değişmez. Yeni özellik grupları ayrı dosyalara yazılır,
+`dip_features.py` onları çağırır. Böylece yeni özellikler aynı dosyada çakışmaz.
 
 ```
+src/dip_features.py   mevcut 28 özellik (değişmez) + yeni grupları çağırır; FEATURE_GROUPS
 src/features/
-  __init__.py    MODULES, FEATURE_GROUPS, FEATURE_NAMES, extract_all(ctx)
-  base.py        ImageContext, RoiContext, ring_window()
-  color.py       grup "color"      mevcut 11 özellik
-  haze.py        grup "haze"       mevcut 2 özellik; #12 ile trans_* eklenir
-  edges.py       grup "edges"      mevcut 5 özellik
-  texture.py     grup "texture"    mevcut 6 özellik
-  geometry.py    grup "geometry"   mevcut 3 özellik
-  context.py     grup "context"    mevcut surround_v_diff
-  sky.py         grup "sky"        #10
-  horizon.py     grup "horizon"    #11
-  histogram.py   grup "histogram"  #13
-src/preprocess.py  apply_clahe()   #14
+  sky.py              grup "sky"        gökyüzü maskesi ve 2 özellik      #10
+  horizon.py          grup "horizon"    sky.py'nin maskesinden ufuk        #11
+  haze.py             grup "haze"       iletim haritası, trans_*           #12
+  histogram.py        grup "histogram"  histogram mesafeleri               #13
+src/preprocess.py     apply_clahe()                                        #14
 ```
 
-Grup adı dosya adıyla aynıdır ve İngilizcedir (koddaki diğer adlar gibi).
-
-Her özellik modülünün sözleşmesi:
+Her yeni modülün sözleşmesi:
 
 ```python
-GROUP = "edges"                                  # ablasyon grubu
-NAMES = ["sobel_mag_mean", "sobel_mag_std", ...]  # sabit sıra
+GROUP = "sky"                            # ablasyon grubu
+NAMES = ["sky_fraction", "sky_fraction_ring"]   # sabit sıra
 
-def extract(ctx):
-    """ctx: RoiContext. Tam olarak NAMES'teki anahtarları, float değerlerle döndürür."""
+def extract(img, box, cache):
+    """img: tam BGR görüntü (uint8), box: (x1, y1, x2, y2) piksel, cache: görüntü başına dict.
+    Tam olarak NAMES'teki anahtarları float değerlerle döndürür."""
 ```
 
-Ortak bağlam (`base.py`):
-
-```python
-class ImageContext:              # görüntü başına bir kez kurulur
-    bgr                          # uint8, H×W×3
-    gray, hsv, lab               # ilk istendiğinde hesaplanır ve saklanır
-    def cached(self, key, fn):   # tam görüntü haritaları: fn(self) bir kez çalışır
-
-class RoiContext:                # aday başına bir kez kurulur
-    image                        # ImageContext
-    x1, y1, x2, y2               # int, görüntü sınırına kırpılmış
-    bgr, gray, hsv, lab          # kutunun kırpıntıları
-
-def ring_window(ctx, pad=SURROUND_PAD):
-    """Kutunun çevresindeki halka: (pencere dilimi, halka maskesi). Halka tanımı tek yerde."""
-```
+`FEATURE_GROUPS` (`dip_features.py`): grup adı → özellik adları. Mevcut 28 özellik de burada
+gruplanır: `color` 11, `haze` 2, `edges` 5, `texture` 6, `geometry` 3, `context` 1 (bölüm 5.2).
+Yeni modüllerin özellikleri kendi gruplarına eklenir (`trans_*` → `haze`). Ablasyon bu listeyi
+kullanır (#19).
 
 Kurallar:
 
-- Tam görüntü işlemleri (gökyüzü maskesi, ufuk, iletim haritası) `ctx.image.cached(...)` ile
-  görüntü başına bir kez hesaplanır; aynı görüntünün adayları paylaşır. Özellik modülleri
-  `base.py`'yi değiştirmez.
-- Tanımsız değer `np.nan` olarak döner (örnek: ufuk bulunamadı). LightGBM eksik değeri
-  kendisi işler; 0 uydurulmaz. Mevcut 28 özelliğin davranışı değişmez.
-- 4 pikselden küçük kutuda `extract_all` bugünkü gibi `None` döndürür.
+- Tam görüntü işlemleri (gökyüzü maskesi, ufuk, iletim haritası) `cache` içinde görüntü başına
+  bir kez hesaplanır; `dip_features.py` adayları görüntüye göre gruplar ve aynı görüntünün
+  adaylarına aynı `cache`'i verir.
+- Tanımsız değer `np.nan` olarak döner (örnek: ufuk bulunamadı). LightGBM eksik değeri kendisi
+  işler; 0 uydurulmaz.
+- 4 pikselden küçük kutuda satır bugünkü gibi düşer (`None`).
 - Parametreler modülün başında adlandırılmış sabittir ve yanında gerekçesi yazar. Rapor 4.1
   her işlem için "neden bu parametre" sorusunu soruyor.
-- `dip_features.py` komut satırı aracı olarak kalır. `extract_roi_dip_features(img, box)` ve
-  `FEATURE_NAMES` eski adlarıyla çalışmaya devam eder, böylece `train_lgbm.py` ve mevcut
-  testler değişmez.
-- **Değerler birebir aynı kalmalı.** Bölmeden önce eski fonksiyonla birkaç sabit tohumlu
-  sentetik görüntüde özellikler hesaplanır ve `tests/data/features_golden.json` olarak
-  saklanır; test yeni kodun aynı değerleri (1e-9 toleransla) verdiğini doğrular.
+- `extract_roi_dip_features(img, box)` ve `FEATURE_NAMES` eski adlarıyla çalışmaya devam eder;
+  `FEATURE_NAMES` mevcut 28'in ardına yeni özellikleri ekler.
 
 Yeni bir özellik birleştiğinde `FEATURE_NAMES` değişir. Özellik tabloları yeniden üretilir
 (`python src/dip_features.py`) ve doğrulayıcılar yeniden eğitilir; eski `.pkl` dosyaları
 geçersizdir.
 
-Her yeni özellik için ortak "bitti" şartı: modül `src/features/` altında ve `MODULES`
-listesinde; sentetik görüntüyle birim testi var; 20 gerçek görüntüde görsel kontrol yapıldı
-ve figürü `outputs/figures/` altına kaydedildi; özellik tablosunda değerler doluyor.
+Her yeni özellik için ortak "bitti" şartı: modül `src/features/` altında ve
+`dip_features.py`'den çağrılıyor; sentetik görüntüyle birim testi var; birkaç gerçek görüntüde
+görsel kontrol yapıldı ve figürü `outputs/figures/` altına kaydedildi; özellik tablosunda
+değerler doluyor.
 
 ### 6.2 Gökyüzü maskesi: `sky.py` (#10)
 
@@ -364,7 +348,7 @@ Bilinen zor durumlar, görsel kontrolde özellikle bakılacak:
 Projenin ana fikri: duman yerden yükselir, bulut ufkun üstünde serbest durur.
 
 - Her sütunda gökyüzü maskesinin alt sınırı ufuk profilini verir; medyan filtreyle
-  yumuşatılır. Harita `ctx.image.cached("horizon", ...)` ile saklanır.
+  yumuşatılır. Profil görüntü başına bir kez hesaplanır ve `cache`'te saklanır.
 - Özellikler: `bottom_to_horizon` (kutunun alt kenarı ile o sütunlardaki ufuk arasındaki
   fark, görüntü yüksekliğine bölünmüş; pozitif = ufkun altına iniyor), `touches_ground`
   (0/1), `above_horizon_ratio` (kutunun ufkun üstünde kalan oranı).
@@ -428,13 +412,19 @@ Figürler `outputs/figures/` altına, tek komutla yeniden üretilebilir biçimde
 - #4: aday dosyaları paylaşılan bir Drive klasörüne konur; özellik yazanlar YOLO'yu
   kendileri eğitmeden gerçek adaylarla çalışır. Aday kapsama oranı yazdırılır.
 
-### 6.9 Opsiyonel (M3 bitmeden başlanmaz)
+### 6.9 Canlı demo, opsiyonel işler ve kesilenler
 
-| # | İş |
-|---|---|
-| 35 | Kural tabanlı baz çizgisi: "tamamen ufkun üstündeki adayları reddet". Makine öğrenmesinin basit kurala göre ne kattığını gösterir |
-| 36 | Aday kırpıntılarında küçük CNN (MobileNetV3) ile karşılaştırma. En az bir gün ve GPU ister |
-| 37 | Zamansal fark özelliği: aynı kameranın ardışık kareleri arasında kutu içi fark enerjisi |
+| # | İş | Durum |
+|---|---|---|
+| 35 | Kural tabanlı baz çizgisi: "tamamen ufkun üstündeki adayları reddet". Makine öğrenmesinin basit kurala göre ne kattığını gösterir | Yalnızca 21 Ara akşamı vakit kalırsa |
+| 36 | Aday kırpıntılarında küçük CNN (MobileNetV3) ile karşılaştırma | Kesildi (20.12.2026): en az bir gün ve GPU ister |
+| 37 | Zamansal fark özelliği: aynı kameranın ardışık kareleri arasında kutu içi fark enerjisi | Kesildi (20.12.2026) |
+
+**Canlı demo (#30) kapsamdadır ve önemlidir; yetiştiği sürece yapılır** (20.12.2026 kararı).
+Sunumda seçilmiş 3–4 sahnede sistem canlı çalıştırılır: YOLO'nun adayları ve doğrulayıcının
+her aday için kabul/ret kararı gösterilir. Aynı sahnelerin hazır görselleri (ya da kısa bir
+video) yedek olarak slaytlarda durur; demo sunum anında takılırsa ya da yetişmezse sunum
+yedekle devam eder. Demonun biçimi açık karardır (A7).
 
 ## 7. Rapor ve sunum planı
 
@@ -454,9 +444,9 @@ Rapor yapısı şartnamede sabittir. Her bölümün kaynağı:
 | Conclusion & Future Work | Ne yapıldı, ne çalıştı, ne geliştirilebilir | #28 |
 | References (APA) | Her figür, yöntem, makale ve veri seti atıflı | #16 |
 
-Sunum (50 puan) akışı (#9, #29, #30, #33): problem → veri → hat şeması → DIP adımları
-görsel olarak → sonuçlar → hata vakaları → sonuç. Slayttaki figürler ve sayılar rapordakiyle
-aynıdır.
+Sunum (50 puan, 10–15 dk) akışı (#9, #29, #30, #33): problem → veri → hat şeması → DIP
+adımları görsel olarak → sonuçlar → canlı demo (§6.9) → hata vakaları → sonuç. Slayttaki
+figürler ve sayılar rapordakiyle aynıdır.
 
 Raporda öne çıkarılacak özgün noktalar: kule bazlı sızıntısız bölme ve bunun neden gerektiği;
 baz çizgisinin eşiği ayarlanmış YOLO olması; "ufkun altı / üstü" fikrinin ölçülebilir
@@ -465,16 +455,17 @@ baz çizgisinin eşiği ayarlanmış YOLO olması; "ufkun altı / üstü" fikrin
 ## 8. İş listesi
 
 Durum ve sahiplik panodadır. Bu tablo yalnızca kapsamı ve sırayı gösterir. "Başlar" bir işe
-ne zaman girilebileceğini söyler.
+ne zaman girilebileceğini söyler. "Milestone" panodaki gruplamadır; günler için bölüm 2'deki
+takvime bakın.
 
 | # | Görev | Alan | Milestone | Başlar | Tasarım |
 |---|---|---|---|---|---|
 | 1 | Hoca onayı, sunum formatı, grup adı | yönetim | M1 | hemen | §2 |
 | 2 | Ekip erişimi ve kurulum | yönetim | M1 | hemen | KURULUM.md |
-| 3 | YOLO11s eğitimi | pipeline | M1 | hemen | §5.1, §10 |
+| 3 | YOLO11s eğitimi | pipeline | M1 | hemen | §5.1, K14 |
 | 4 | Aday üretimi ve paylaşım | pipeline | M1 | #3 bitince | §5.1, §6.8 |
 | 5 | Temel hat uçtan uca | pipeline | M1 | #4 bitince | §3 |
-| 6 | Özellik kodunu modüllere bölme | pipeline | M1 | hemen | §6.1 |
+| 6 | Yeni özelliklerin yeri (sadeleştirilmiş) | pipeline | M1 | hemen | §6.1 |
 | 7 | Deney günlüğü | deney | M1 | hemen | §6.8 |
 | 8 | Rapor iskeleti ve araç seçimi | rapor | M1 | hemen | §7 |
 | 9 | Slayt iskeleti ve hikâye akışı | sunum | M1 | hemen | §7 |
@@ -498,19 +489,19 @@ ne zaman girilebileceğini söyler.
 | 27 | Results ve Discussion | rapor | M4 | M3 bitince | §7 |
 | 28 | Conclusion, Future Work, Abstract | rapor | M4 | #27 bitince | §7 |
 | 29 | Slayt içerikleri | sunum | M4 | figürler geldikçe | §7 |
-| 30 | Demo materyali | sunum | M4 | #22 bitince | §7 |
+| 30 | Canlı demo (yetiştiği sürece) ve yedek örnek sahneler | sunum | M4 | #22 bitince | §6.9, §7 |
 | 31 | Tekrarlanabilirlik | pipeline | M4 | hemen | §6.8 |
 | 32 | Son okuma ve `report.pdf` | rapor | M5 | #24–#28 bitince | §2, §7 |
 | 33 | Prova ve `presentation.pdf` | sunum | M5 | #29 bitince | §7 |
 | 34 | Teslim paketi (zip) | yönetim | M5 | #32, #33 bitince | §2 |
-| 35 | Kural tabanlı baz çizgisi | deney, opsiyonel | — | M3 bitince | §6.9 |
-| 36 | Küçük CNN karşılaştırması | deney, opsiyonel | — | M3 bitince | §6.9 |
-| 37 | Zamansal fark özelliği | özellik, opsiyonel | — | M3 bitince | §6.9 |
+| 35 | Kural tabanlı baz çizgisi | deney, opsiyonel | — | vakit kalırsa | §6.9 |
+| 36 | ~~Küçük CNN karşılaştırması~~ kesildi | deney, opsiyonel | — | — | §6.9 |
+| 37 | ~~Zamansal fark özelliği~~ kesildi | özellik, opsiyonel | — | — | §6.9 |
 
 GitHub etiketleri: `alan:yonetim`, `alan:pipeline`, `alan:ozellik`, `alan:deney`, `alan:rapor`,
 `alan:sunum`, `opsiyonel`.
 
-Kod işleri: #3–#7, #10–#15, #18–#23, #31, #35–#37. Yazı ve sunum işleri: #8, #9, #16, #17,
+Kod işleri: #3–#7, #10–#15, #18–#23, #31, #35. Yazı ve sunum işleri: #8, #9, #16, #17,
 #24–#30, #32, #33. Colab'deki eğitim ve tam veri üzerindeki koşuları insan çalıştırır.
 
 ## 9. Verilmiş kararlar ve gerekçeleri
@@ -532,36 +523,41 @@ Bu kararlar ekipçe konuşulmadan değiştirilmez.
 | K11 | Rapora giren her sayı `docs/deneyler.md`'den gelir | Sayının hangi commit ve ayardan çıktığı izlenebilsin |
 | K12 | Kod ve kod yorumları İngilizce; ekip belgeleri ve commit mesajları Türkçe | Rapor İngilizce, ekip Türkçe konuşuyor |
 | K13 | Repo not verilene kadar private | Dersin intihal kuralı |
+| K14 | YOLO giriş boyutu 640, 25 epoch, erken durdurma kapalı (20.12.2026) | 1280 yaklaşık 2 saat sürer ve Colab'de kopma riski taşır; takvim izin vermiyor. Bedeli küçük ve uzak dumanlarda düşük recall; kapsama oranında küçük kutular ayrı raporlanır (bölüm 5.1). Erken durdurma (patience 7) 20.12.2026 koşusunu küçük ve gürültülü doğrulama seti yüzünden 13. epoch'ta kesti; mozaiğin kapandığı son 10 epoch'a hiç gelinmedi |
+| K15 | FIgLib'in tamamı test'te (20.12.2026) | Eğitime yalnızca dumansız kare katabiliyordu ve kareleri kolay ayırt ediliyor (zaman damgası, logo, balıkgözü köşeler); doğrulayıcı "FIgLib'e benziyorsa yanlış alarm" kestirmesini öğrenebilirdi. Test'te başka ülkedeki kameralarla temiz bir genelleme ölçüsü olur |
+| K16 | Piksellere gömülü kırmızı çerçeveli görseller olduğu gibi kalır | 26 Pyro-SDIS görselinde var; hepsi YOLO tarafının dumansız görselleri ve K3 yüzünden hiçbir aşama okumuyor. `YOLO_INCLUDE_NEGATIVES` açılırsa önce bunlar çıkarılmalı |
 
 ## 10. Açık kararlar
 
 Karar verilene kadar "varsayılan" geçerlidir. Ajanlar bu maddelerde kendi başına seçim
-yapmaz.
+yapmaz. A1–A3 20.12.2026'da karara bağlandı (K14–K16).
 
 | # | Konu | Seçenekler | Varsayılan |
 |---|---|---|---|
-| A1 | YOLO giriş boyutu ve epoch | 640 / 25 epoch (şimdiki) ya da 1280 / ~40 epoch, batch 8. Kutuların %27'si görüntü alanının %0.05'inden küçük; 640'ta ~10 piksele iniyor. İlk koşuda recall 0.51'de kaldı ve eğitim bittiğinde hâlâ iyileşiyordu | 640 / 25 |
-| A2 | FIgLib'in yeri | Şimdiki gibi `lgbm_train` + `test`, ya da yalnızca `test`. FIgLib eğitime yalnızca negatif veriyor ve görüntüleri ayırt edilebilir (damga, logo, balıkgözü); doğrulayıcı "FIgLib'e benziyorsa yanlış alarm" kestirmesini öğrenebilir | şimdiki |
-| A3 | Görsellere gömülü kırmızı çerçeve | En az bir Pyro-SDIS dumansız görselinde piksellere çizilmiş kırmızı dikdörtgen var. Tarama sonucu bekleniyor. Yaygınsa: etkilenen görselleri çıkarmak ya da çizgiyi onarmak | dokunma |
 | A4 | Rapor aracı | Overleaf, Google Docs ya da Word (#8) | — |
-| A5 | Grup adı, sunum süresi ve formatı, hoca onayı | #1 | — |
+| A5 | Grup adı | Zip adında gerekli: `FinalProject_<GrupAdı>.zip` (#1) | — |
 | A6 | FIgLib'de tespit oranını tutuşmadan sonraki dakikaya göre raporlamak | Tutuşmadan sonraki ilk dakikalarda duman çoğu karede görünmüyor; tek bir oran yanıltıcı olur. #18'e eklenmesi önerisi | eklenmedi |
+| A7 | Canlı demonun biçimi (#30) | Yerel bilgisayarda komut satırı scripti, Colab hücresi ya da küçük bir arayüz. İnternete ve Colab'e bağımlı olmaması tercih edilir | — |
 
 ## 11. Bilinen sorunlar ve riskler
 
 - **İlk YOLO koşusu geçersiz.** 16.12.2026'daki koşu sızıntılı bölmeyle yapıldı (640, 25
   epoch: P 0.69, R 0.51, mAP50 0.56, mAP50-95 0.25). Fikir verir, rapora girmez. Düzeltilmiş
-  bölmeyle yeniden eğitilecek (#3).
+  bölmeyle 20.12.2026 gecesi yapılan koşu erken durdurmaya takıldı (13. epoch'ta durdu, en iyi
+  epoch 6: P 0.53, R 0.43, mAP50 0.41, mAP50-95 0.18); erken durdurma kapatılıp 25 epoch
+  yeniden eğitilir (K14, #3).
 - **Küçük dumanlar.** 12.137 kutunun 3.315'i görüntü alanının %0.05'inden küçük. Aşama 1
-  recall'unu sınırlar (A1).
+  recall'unu sınırlar (K14); kapsama oranında ayrı görünür.
 - **Etiket koordinatları.** 21 kutu görüntü sınırının dışına taşıyor. `load_gt_boxes`
   kırpmadığı için bu kutularda IoU biraz düşük çıkar; okurken kırpılmalı.
-- **Kaynak kestirmesi.** FIgLib kareleri Pyro-SDIS'ten görsel olarak ayırt edilebilir (A2).
+- **Kaynak kestirmesi.** FIgLib kareleri Pyro-SDIS'ten görsel olarak ayırt edilebilir; bu
+  yüzden FIgLib yalnız testte (K15).
 - **Veri dengesizliği.** Görsellerin %87'si 7 kulede (bölüm 4.2).
 - **Küçük adaylar düşüyor.** 4 pikselden küçük adaylar özellik aşamasında tablodan çıkar ve
   bütün yöntemlerin değerlendirmesinden kaybolur. Sayısı raporlanmalı.
-- **Takvim.** Yedi gün. M2'den sonra yeni özellik eklenmez; opsiyonel işlere M3 bitmeden
-  başlanmaz. Sunum ve rapor notun %80'idir, iskeletleri M1'de başlar.
+- **Takvim.** 16–20 Aralık arasında ilerleme olmadı, iki iş günü kaldı (bölüm 2). 21 Aralık'tan
+  sonra yeni özellik eklenmez. Sunum ve rapor notun %80'idir; yazı işleri sonuç beklemeden
+  başlar.
 
 ## 12. Ajanlar için çalışma kuralları
 
