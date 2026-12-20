@@ -1,6 +1,7 @@
 import numpy as np
 
-from dip_features import FEATURE_NAMES, circular_hue_stats, dark_channel, extract_roi_dip_features
+from dip_features import (EXTRA_MODULES, FEATURE_NAMES, circular_hue_stats, dark_channel,
+                          extract_roi_dip_features)
 
 
 def test_surround_is_a_ring_around_the_box():
@@ -47,8 +48,10 @@ def test_feature_vector_shape_and_values():
     img = rng.integers(0, 256, (240, 320, 3), dtype=np.uint8)
     feats = extract_roi_dip_features(img, [40, 30, 200, 180])
     assert list(feats) == FEATURE_NAMES
-    assert len(FEATURE_NAMES) == 28
-    assert all(np.isfinite(v) for v in feats.values())
+    # 28 features live in dip_features.py; each module in src/features adds its own NAMES
+    assert len(FEATURE_NAMES) == 28 + sum(len(mod.NAMES) for mod in EXTRA_MODULES)
+    # the 28 are always defined; an extra feature may be NaN (e.g. no horizon found)
+    assert all(np.isfinite(feats[name]) for name in FEATURE_NAMES[:28])
 
 
 def test_tiny_box_is_skipped():

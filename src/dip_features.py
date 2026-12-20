@@ -12,8 +12,22 @@ Ported from the first notebook version, with four fixes:
     concentration.
   * GLCM uses 32 grey levels instead of 256. A 64x64 crop has 4,096 pixels,
     far too few to fill a 256x256 co-occurrence matrix.
+
+The 28 features above stay in this file. New feature groups live in src/features/<name>.py
+and are picked up automatically when the file exists (see EXTRA_MODULE_NAMES); adding a
+group needs no change here. Every such module defines
+
+    GROUP = "sky"                                  # ablation group
+    NAMES = ["sky_fraction", "sky_fraction_ring"]  # fixed order
+    def extract(img_bgr, box, cache): ...          # dict with exactly the keys in NAMES
+    def debug_image(img_bgr, boxes): ...           # BGR picture for scripts/feature_check.py
+
+box is (x1, y1, x2, y2) in integer pixels, clipped to the image. cache is a dict shared by
+all candidates of one image, for whole-image maps. An undefined value is np.nan, never 0.
 """
 import argparse
+import importlib
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -23,22 +37,61 @@ from skimage.measure import shannon_entropy
 from tqdm import tqdm
 
 from config import CANDIDATES_DIR, DATA_DIR, FEATURES_DIR
+from features.common import DCP_PATCH, SURROUND_PAD, dark_channel  # noqa: F401  (re-exported)
 
-DCP_PATCH = 15        # local-minimum window of the dark channel, in pixels
 GLCM_LEVELS = 32
 TEXTURE_SIZE = 64     # crops are resized to this before GLCM / FFT
 FFT_HF_RADIUS = 12    # frequencies farther than this from the centre count as "high"
-SURROUND_PAD = 0.2    # ring width as a fraction of the box size (at least 4 px)
+
+# The 28 features computed in this file, by ablation group, in output order.
+BASE_FEATURE_GROUPS = {
+    "color": ["hsv_h_cos", "hsv_h_sin", "hsv_h_concentration", "hsv_s_mean", "hsv_s_std",
+              "hsv_v_mean", "hsv_v_std", "lab_l_mean", "lab_a_mean", "lab_b_mean", "lab_b_std"],
+    "haze": ["dark_channel_mean", "dark_channel_std"],
+    "edges": ["sobel_mag_mean", "sobel_mag_std", "laplacian_var", "canny_density",
+              "border_grad_ratio"],
+    "texture": ["glcm_contrast", "glcm_homogeneity", "glcm_energy", "glcm_correlation",
+                "shannon_entropy", "fft_hf_ratio"],
+    "geometry": ["norm_yc", "aspect_ratio", "rel_area"],
+    "context": ["surround_v_diff"],
+}
+BASE_FEATURE_NAMES = [name for names in BASE_FEATURE_GROUPS.values() for name in names]
+
+# Extra feature modules, loaded from src/features/<name>.py when the file exists.
+# The order is fixed: horizon reads the sky mask that sky puts into the cache.
+EXTRA_MODULE_NAMES = ("sky", "horizon", "haze", "histogram")
+FEATURES_PACKAGE_DIR = Path(__file__).resolve().parent / "features"
 
 
-def dark_channel(img_bgr, patch=DCP_PATCH):
-    """Dark Channel Prior: min over channels, then a patch x patch minimum filter."""
-    min_rgb = np.min(img_bgr, axis=2)
-    patch = max(1, min(patch, min(img_bgr.shape[:2])))
-    if patch % 2 == 0:
-        patch -= 1
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (max(patch, 1), max(patch, 1)))
-    return cv2.erode(min_rgb, kernel)
+def load_extra_modules(names=EXTRA_MODULE_NAMES, package_dir=FEATURES_PACKAGE_DIR):
+    """Import features.<name> for every name whose file exists and check its contract."""
+    modules, seen = [], set(BASE_FEATURE_NAMES)
+    for name in names:
+        if not (Path(package_dir) / f"{name}.py").exists():
+            continue
+        mod = importlib.import_module(f"features.{name}")
+        for attr in ("GROUP", "NAMES", "extract"):
+            if not hasattr(mod, attr):
+                raise AttributeError(f"src/features/{name}.py must define {attr}")
+        clash = seen.intersection(mod.NAMES)
+        if clash or len(set(mod.NAMES)) != len(mod.NAMES):
+            raise ValueError(f"src/features/{name}.py: feature names must be unique, "
+                             f"problem with {sorted(clash) or list(mod.NAMES)}")
+        seen.update(mod.NAMES)
+        modules.append(mod)
+    return modules
+
+
+def extra_features(mod, img_bgr, box, cache):
+    """Call one extra module and return its features in NAMES order."""
+    feats = mod.extract(img_bgr, box, cache)
+    if set(feats) != set(mod.NAMES):
+        raise ValueError(f"{mod.__name__}.extract returned {sorted(feats)}, "
+                         f"expected exactly {list(mod.NAMES)}")
+    return {name: float(feats[name]) for name in mod.NAMES}
+
+
+EXTRA_MODULES = load_extra_modules()
 
 
 def circular_hue_stats(h_ch, s_ch):
@@ -73,8 +126,12 @@ def ring_mean(gray, x1, y1, x2, y2, pad_x, pad_y):
     return float(gray[sy1:sy2, sx1:sx2][mask].mean())
 
 
-def extract_roi_dip_features(img_bgr, box):
-    """Classical features of one candidate box [x1, y1, x2, y2]. None if the box is tiny."""
+def extract_roi_dip_features(img_bgr, box, cache=None):
+    """Classical features of one candidate box [x1, y1, x2, y2]. None if the box is tiny.
+
+    cache: dict shared by all candidates of the same image (whole-image maps of the extra
+    modules are stored there). None means "no sharing".
+    """
     img_h, img_w = img_bgr.shape[:2]
     x1 = max(0, int(round(box[0])))
     y1 = max(0, int(round(box[1])))
@@ -160,24 +217,34 @@ def extract_roi_dip_features(img_bgr, box):
         "surround_v_diff": float(np.mean(roi_gray) - ring) if ring is not None else 0.0,
     }
 
-    return {**color_feats, **edge_feats, **texture_feats, **spatial_feats}
+    feats = {**color_feats, **edge_feats, **texture_feats, **spatial_feats}
+
+    # 5. Extra feature groups (src/features/*.py)
+    if EXTRA_MODULES:
+        cache = {} if cache is None else cache
+        for mod in EXTRA_MODULES:
+            feats.update(extra_features(mod, img_bgr, (x1, y1, x2, y2), cache))
+    return feats
 
 
-FEATURE_NAMES = list(extract_roi_dip_features(
-    np.zeros((32, 32, 3), dtype=np.uint8), [8, 8, 24, 24]).keys())
+FEATURE_GROUPS = {group: list(names) for group, names in BASE_FEATURE_GROUPS.items()}
+for _mod in EXTRA_MODULES:
+    FEATURE_GROUPS.setdefault(_mod.GROUP, []).extend(_mod.NAMES)
+FEATURE_NAMES = BASE_FEATURE_NAMES + [name for _mod in EXTRA_MODULES for name in _mod.NAMES]
 
 
 def build_feature_table(split):
     """Add the classical features to every candidate of a split."""
     cand = pd.read_csv(CANDIDATES_DIR / f"{split}_candidates.csv")
-    rows, last_path, last_img = [], None, None
+    rows, last_path, last_img, cache = [], None, None, {}
     for row in tqdm(cand.itertuples(index=False), total=len(cand), desc=f"DIP features ({split})"):
         if row.rel_path != last_path:
             last_img = cv2.imread(str(DATA_DIR / row.rel_path))
             last_path = row.rel_path
+            cache = {}  # whole-image maps are computed once per image
         if last_img is None:
             continue
-        feats = extract_roi_dip_features(last_img, [row.x1, row.y1, row.x2, row.y2])
+        feats = extract_roi_dip_features(last_img, [row.x1, row.y1, row.x2, row.y2], cache)
         if feats is not None:
             rows.append({**row._asdict(), **feats})
     out = pd.DataFrame(rows)
