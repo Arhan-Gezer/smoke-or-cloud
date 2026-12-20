@@ -101,6 +101,8 @@ Drive'ınızda en az **3 GB boş yer** olsun.
   Liste 16 Aralık'ta bir kez düzeltildi: aynı kulenin farklı adları (ör. `nemours` ve
   `nemours-01`) farklı bölmelere düşüyordu. O tarihten önce üretilmiş YOLO ağırlıkları,
   aday ve özellik dosyaları geçersiz; "Get the code" hücresiyle güncel listeyi çekin.
+  20 Aralık'ta FIgLib'in tamamı `test`'e alındı (YOLO'yu etkilemez); o tarihten önce
+  üretilmiş aday ve özellik dosyaları da geçersiz.
 - **Stage 1 / Stage 2 / Evaluation:** eğitim ekipte koordineli yapılıyor. Kimin ne zaman
   eğitim çalıştıracağını Arhan'la konuşun. Çıktılar sizin Drive'ınızdaki
   `smoke-or-cloud/outputs` klasörüne yazılır. YOLO eğitimi ve aday çıkarma T4'te tahminen

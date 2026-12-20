@@ -45,17 +45,25 @@ def test_leak_check_catches_shared_group():
         check_no_leak(m)
 
 
-def test_figlib_goes_to_lgbm_and_test_only():
-    meta = pd.DataFrame({
+def fake_figlib():
+    return pd.DataFrame({
         "image_name": [f"s{i}/x.jpg" for i in range(40)],
         "site": [f"site{i % 8}" for i in range(40)],
         "has_smoke": [i % 2 for i in range(40)],
         "rel_image": [f"images/s{i}/x.jpg" for i in range(40)],
     })
-    m = figlib_manifest(meta, lgbm_fraction=0.5)
+
+
+def test_figlib_is_test_only_by_default():
+    m = figlib_manifest(fake_figlib())
+    assert set(m["split"]) == {"test"}
+    assert not m["has_boxes"].any()
+
+
+def test_figlib_can_still_be_shared_with_lgbm_train():
+    m = figlib_manifest(fake_figlib(), lgbm_fraction=0.5)
     check_no_leak(m)
     assert set(m["split"]) == {"lgbm_train", "test"}
-    assert not m["has_boxes"].any()
 
 
 def test_camera_site_drops_viewing_direction():

@@ -10,9 +10,11 @@ Rules
     yolo_train / lgbm_train / test. Views of one tower share the background and weather and
     can see the same smoke plume; splitting them would leak it into the test set.
   * yolo_val is carved out of the yolo_train towers by (tower, day), for early stopping.
-  * FIgLib has no boxes, so it never enters YOLO training. Its sites are divided
-    between lgbm_train (smoke-free frames become labelled false alarms for the
-    verifier) and test (false-alarm rate on unseen cameras).
+  * FIgLib has no boxes, so it never enters YOLO training, and all of it goes to test.
+    In lgbm_train it could only add smoke-free frames (frames after ignition cannot be
+    labelled), and its frames are easy to tell apart (timestamp, logos, fisheye corners),
+    so the verifier could learn "looks like FIgLib -> false alarm". Kept out of training,
+    FIgLib is a clean test on cameras from another country (DESIGN.md K15).
 
 The manifest is small and committed to git; everyone trains and tests on the same split.
 Run it once after the downloads finish:  python scripts/make_splits.py
@@ -81,7 +83,7 @@ def pyro_manifest(meta, ratios=SPLIT_RATIOS, val_fraction=YOLO_VAL_FRACTION, roo
     return df[COLUMNS]
 
 
-def figlib_manifest(meta, lgbm_fraction=0.5, root="raw/figlib"):
+def figlib_manifest(meta, lgbm_fraction=0.0, root="raw/figlib"):
     df = pd.DataFrame({
         "image_name": meta["image_name"],
         "rel_path": root + "/" + meta["rel_image"],
@@ -115,8 +117,9 @@ def summary(manifest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--figlib-lgbm-fraction", type=float, default=0.5,
-                        help="share of FIgLib sites used to train the verifier (rest goes to test)")
+    parser.add_argument("--figlib-lgbm-fraction", type=float, default=0.0,
+                        help="share of FIgLib sites used to train the verifier (rest goes to test); "
+                             "0 = all of FIgLib is test data")
     args = parser.parse_args()
 
     pyro_meta = pd.read_csv(PYRO_DIR / "metadata.csv", keep_default_na=False)

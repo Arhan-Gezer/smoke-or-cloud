@@ -43,9 +43,16 @@ YOLO_MODEL_WEIGHTS = "yolo11s.pt"
 YOLO_IMG_SIZE = 640
 YOLO_CONF_THRESHOLD = 0.15  # low on purpose: high recall, the verifier removes false alarms
 YOLO_IOU_NMS = 0.45
+# Early stopping off (0 = never stop early). The validation set is small and noisy; with
+# patience 7 the 20.12.2026 run stopped at epoch 13, before the last 10 epochs where
+# Ultralytics turns mosaic augmentation off (close_mosaic=10) and the model usually gains.
+YOLO_PATIENCE = 0
 # Keep smoke-free images out of YOLO training so YOLO still proposes cloud/fog
 # boxes and Stage 2 has real false alarms to learn from.
 YOLO_INCLUDE_NEGATIVES = False
 
 # A candidate is true smoke if it overlaps a ground-truth box by at least this IoU.
 IOU_MATCH_THRESHOLD = 0.30
+# Boxes under this share of the image area count as "small" in the coverage report:
+# 0.05 % of 1280x720 is about 21x21 px, about 10x10 px once YOLO resizes to 640.
+SMALL_BOX_AREA_FRAC = 0.0005

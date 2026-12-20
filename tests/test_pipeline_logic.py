@@ -7,7 +7,7 @@ import pandas as pd
 import evaluate
 import train_lgbm
 from dip_features import FEATURE_NAMES
-from yolo_detector import candidate_target
+from yolo_detector import candidate_target, coverage_counts, coverage_line
 
 
 def test_candidate_target():
@@ -15,6 +15,23 @@ def test_candidate_target():
     assert candidate_target(0.1, has_boxes=True, has_smoke=True) == 0.0
     assert candidate_target(0.0, has_boxes=False, has_smoke=False) == 0.0
     assert math.isnan(candidate_target(0.0, has_boxes=False, has_smoke=True))
+
+
+def test_coverage_counts_hits_misses_and_small_boxes():
+    w, h = 1280, 720
+    big = [100, 100, 300, 300]       # 200x200: not small
+    small = [600, 50, 615, 65]       # 15x15 = 225 px^2 < 0.05 % of 1280x720 (460.8)
+    missed = [900, 400, 1000, 500]
+    preds = [[105, 100, 305, 300],   # overlaps big
+             [601, 50, 616, 65]]     # overlaps small
+    assert coverage_counts([big, small, missed], preds, w, h) == (2, 1, 1)
+    assert coverage_counts([big, small], [], w, h) == (0, 1, 0)    # no candidates at all
+    assert coverage_counts([], preds, w, h) == (0, 0, 0)           # smoke-free image
+
+
+def test_coverage_line_handles_empty_split():
+    line = coverage_line({"gt_boxes": 0, "covered": 0, "small": 0, "small_covered": 0})
+    assert "n/a" in line
 
 
 def cand(rel, x1, score, has_boxes=True, has_smoke=True, label="lbl/a.txt"):

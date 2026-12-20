@@ -23,3 +23,6 @@ viewing direction removed, so 7 towers (e.g. `nemours` / `nemours-01`, and Courm
 under two partners) were on two sides. The images and their order did not change, only
 `group` and `split` of the Pyro-SDIS rows. Results produced before that commit are not
 comparable.
+
+Changed again on 20.12.2026: every FIgLib row is now `test` (1,958 rows moved from
+`lgbm_train`). The Pyro-SDIS rows did not change, so YOLO training is not affected.

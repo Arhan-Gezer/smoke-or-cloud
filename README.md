@@ -22,8 +22,8 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 | Part | State |
 |---|---|
 | Data download (Pyro-SDIS v2.0, FIgLib sample) | done on Colab; archive on Drive |
-| Splits by tower (`splits/manifest.csv`, 16,292 images, 26 Pyro-SDIS towers) | committed, fixed on 16.12.2026 (see Splits); do not regenerate |
-| Stage 1: YOLO training and candidate extraction | ported; the first run used the leaky split and must be repeated |
+| Splits by tower (`splits/manifest.csv`, 16,292 images, 26 Pyro-SDIS towers; all of FIgLib in `test`) | committed, last changed on 20.12.2026 (see Splits); do not regenerate |
+| Stage 1: YOLO training and candidate extraction (prints candidate coverage) | ported; the first run used the leaky split and must be repeated |
 | Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below) |
 | Evaluation against a tuned YOLO baseline | rewritten |
 | Sky mask, horizon, transmission map, histogram features, CLAHE, ablation | planned, GitHub issues #10–#19 |
@@ -60,7 +60,7 @@ Data and outputs are **not** in git. Their locations come from two environment v
 | Dataset | Role | Size | Licence |
 |---|---|---|---|
 | [Pyro-SDIS v2.0](https://huggingface.co/datasets/pyronear/pyro-sdis) — 12,378 images from fixed cameras in France (2023–2025): 10,744 with smoke boxes (12,137 boxes) and 1,634 **false positives of the Pyronear detection system** with no boxes; at most 10 images per smoke sequence | YOLO training; true smoke and real false alarms for the verifier; box-level test | ~1.3 GB | Apache-2.0 |
-| [HPWREN FIgLib](https://www.hpwren.ucsd.edu/FIgLib/) — 528 sequences from fixed cameras in California, one frame per minute, 40 min before and after ignition | frames before ignition: smoke-free scenes with clouds/haze (false-alarm rate on unseen cameras); frames after: image-level detection rate | sample of 200 sequences ≈ 1–1.5 GB | HPWREN data-use terms, credit https://www.hpwren.ucsd.edu/ |
+| [HPWREN FIgLib](https://www.hpwren.ucsd.edu/FIgLib/) — 528 sequences from fixed cameras in California, one frame per minute, 40 min before and after ignition | test only. Frames before ignition: smoke-free scenes with clouds/haze (false-alarm rate on unseen cameras); frames after: image-level detection rate | sample of 200 sequences ≈ 1–1.5 GB | HPWREN data-use terms, credit https://www.hpwren.ucsd.edu/ |
 
 Not used: [Pyro-SDIS-FINAL](https://huggingface.co/datasets/copelandlaris/pyro-sdis-FINAL), a
 3LC-curated relabelling of Pyro-SDIS **v1.0** (33,636 images). Only 56 % of the v2.0 file names
@@ -77,8 +77,10 @@ Splits (`scripts/make_splits.py`):
   under two partners with the same four cameras (`force-06/courmettes`, `sdis-07/courmettes`).
   The 213 camera entries come down to 26 towers. `yolo_val` is carved out of the YOLO towers
   by (tower, day).
-* FIgLib never enters YOLO training (no boxes). Its sites are divided between `lgbm_train`
-  and `test`.
+* FIgLib never enters YOLO training (no boxes), and since 20.12.2026 all of it is test data.
+  In `lgbm_train` it could only add smoke-free frames, and its frames are easy to recognise
+  (timestamp, logos, fisheye corners), so the verifier could learn "looks like FIgLib ->
+  false alarm". Kept out of training, it tests the system on cameras from another country.
 * A tower never appears on two sides. The first notebook split single images at random,
   which put near-identical frames in training and test.
 * The first version of `make_splits.py` (until 16.12.2026) kept the partner and the unit
