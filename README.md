@@ -36,15 +36,19 @@ src/                  pipeline code (run with plain python, no notebook needed)
   config.py           paths (from environment variables) and parameters
   boxes.py            IoU and YOLO label helpers
   yolo_detector.py    Stage 1: train YOLO, extract candidate boxes
-  dip_features.py     Stage 2a: classical features per candidate
+  dip_features.py     Stage 2a: classical features per candidate (28 features + modules below)
+  features/           extra feature groups, one file per group; picked up automatically
+    common.py         shared helpers (dark channel, ring around a box, per-image cache)
   train_lgbm.py       Stage 2b: LightGBM verifier (grouped cross-validation)
   evaluate.py         test-set comparison, PR sweep
 scripts/
   download_pyro_sdis.py
   download_figlib.py
   make_splits.py      writes splits/manifest.csv
+  feature_check.py    draws a feature module's map on real images (visual check)
 splits/manifest.csv   which image is in which split (committed once created)
 notebooks/colab_runner.ipynb   thin runner for Colab
+docs/deneyler.md      experiment log: every number in the report comes from here
 tests/                pytest, runs without data or GPU
 ```
 
@@ -144,3 +148,4 @@ Full step-by-step guide, rules and troubleshooting: [KURULUM.md](KURULUM.md).
 * Never commit data, model weights, outputs or API keys (`.gitignore` covers the usual paths).
 * Clear notebook outputs before committing.
 * Run `pytest` before pushing.
+* Every number that goes into the report or the slides comes from `docs/deneyler.md`.

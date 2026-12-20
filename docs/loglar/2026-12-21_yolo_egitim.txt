@@ -1,0 +1,197 @@
+yolo_train: 3911 images
+yolo_val: 498 images
+Ultralytics 8.4.251 🚀 Python-3.13.18 torch-2.14.1+cu130 CUDA:0 (Tesla T4, 14913MiB)
+engine/trainer: agnostic_nms=False, amp=True, angle=1.0, augment=False, auto_augment=randaugment, batch=32, bgr=0.0, box=7.5, cache=False, cfg=None, channels_last=None, classes=None, close_mosaic=10, cls=0.5, cls_pw=0.0, cls_remap=True, compile=False, conf=None, copy_paste=0.0, copy_paste_mode=flip, cos_lr=False, cutmix=0.0, data=/content/drive/MyDrive/smoke-or-cloud/outputs/yolo/data.yaml, degrees=0.0, deterministic=True, device=, dfl=1.5, dgrad=0.5, dis=6.0, distill_model=None, dlam=1.0, dlog=1.0, dnn=False, dropout=0.0, dynamic=False, embed=None, epochs=25, erasing=0.4, exist_ok=True, fliplr=0.5, flipud=0.0, format=torchscript, fraction=1.0, freeze=None, hsv_h=0.015, hsv_s=0.7, hsv_v=0.4, imgsz=640, iou=None, kobj=1.0, line_width=None, lr0=0.01, lrf=0.01, mask_ratio=4, max_det=None, mixup=0.0, mode=train, model=yolo11s.pt, momentum=0.937, mosaic=1.0, multi_scale=0.0, name=smoke, nbs=64, nms=None, opset=None, optimize=False, optimizer=auto, overlap_mask=True, patience=0, perspective=0.0, plots=True, pose=12.0, pretrained=True, profile=False, project=/content/drive/MyDrive/smoke-or-cloud/outputs/yolo/runs, quantize=None, rect=False, resume=False, retina_masks=True, rle=1.0, save=True, save_conf=False, save_crop=False, save_dir=/content/drive/MyDrive/smoke-or-cloud/outputs/yolo/runs/smoke, save_frames=False, save_json=False, save_period=-1, save_txt=False, scale=0.5, seed=42, shear=0.0, show=False, show_boxes=True, show_conf=True, show_labels=True, simplify=True, single_cls=False, source=None, split=val, stream_buffer=False, task=detect, tile=False, tile_overlap=0.2, time=None, tracker=ultralytics-tracker.yaml, translate=0.1, val=True, verbose=True, vid_stride=1, visualize=False, warmup_bias_lr=0.1, warmup_epochs=3.0, warmup_momentum=0.8, weight_decay=0.0005, workers=2, workspace=None
+Overriding model.yaml nc=80 with nc=1
+
+                   from  n    params  module                                       arguments                     
+  0                  -1  1       928  ultralytics.nn.modules.conv.Conv             [3, 32, 3, 2]                 
+  1                  -1  1     18560  ultralytics.nn.modules.conv.Conv             [32, 64, 3, 2]                
+  2                  -1  1     26080  ultralytics.nn.modules.block.C3k2            [64, 128, 1, False, 0.25]     
+  3                  -1  1    147712  ultralytics.nn.modules.conv.Conv             [128, 128, 3, 2]              
+  4                  -1  1    103360  ultralytics.nn.modules.block.C3k2            [128, 256, 1, False, 0.25]    
+  5                  -1  1    590336  ultralytics.nn.modules.conv.Conv             [256, 256, 3, 2]              
+  6                  -1  1    346112  ultralytics.nn.modules.block.C3k2            [256, 256, 1, True]           
+  7                  -1  1   1180672  ultralytics.nn.modules.conv.Conv             [256, 512, 3, 2]              
+  8                  -1  1   1380352  ultralytics.nn.modules.block.C3k2            [512, 512, 1, True]           
+  9                  -1  1    656896  ultralytics.nn.modules.block.SPPF            [512, 512, 5]                 
+ 10                  -1  1    990976  ultralytics.nn.modules.block.C2PSA           [512, 512, 1]                 
+ 11                  -1  1         0  torch.nn.modules.upsampling.Upsample         [None, 2, 'nearest']          
+ 12             [-1, 6]  1         0  ultralytics.nn.modules.conv.Concat           [1]                           
+ 13                  -1  1    443776  ultralytics.nn.modules.block.C3k2            [768, 256, 1, False]          
+ 14                  -1  1         0  torch.nn.modules.upsampling.Upsample         [None, 2, 'nearest']          
+ 15             [-1, 4]  1         0  ultralytics.nn.modules.conv.Concat           [1]                           
+ 16                  -1  1    127680  ultralytics.nn.modules.block.C3k2            [512, 128, 1, False]          
+ 17                  -1  1    147712  ultralytics.nn.modules.conv.Conv             [128, 128, 3, 2]              
+ 18            [-1, 13]  1         0  ultralytics.nn.modules.conv.Concat           [1]                           
+ 19                  -1  1    345472  ultralytics.nn.modules.block.C3k2            [384, 256, 1, False]          
+ 20                  -1  1    590336  ultralytics.nn.modules.conv.Conv             [256, 256, 3, 2]              
+ 21            [-1, 10]  1         0  ultralytics.nn.modules.conv.Concat           [1]                           
+ 22                  -1  1   1511424  ultralytics.nn.modules.block.C3k2            [768, 512, 1, True]           
+ 23        [16, 19, 22]  1    819795  ultralytics.nn.modules.head.Detect           [1, 16, None, [128, 256, 512]]
+YOLO11s summary: 181 layers, 9,428,179 parameters, 9,428,163 gradients, 21.7 GFLOPs
+
+Transferred 493/499 items from pretrained weights
+Freezing layer 'model.23.dfl.conv.weight'
+AMP: running Automatic Mixed Precision (AMP) checks...
+AMP: checks passed ✅
+train: Fast image access ✅ (ping: 0.0±0.0 ms, read: 2281.4±597.4 MB/s, size: 78.4 KB)
+train: Scanning /content/data/raw/pyro_sdis/labels/train... 3911 images, 0 backgrounds, 0 corrupt: 100% ━━━━━━━━━━━━ 3911/3911 1.5Kit/s 2.5s
+train: New cache created: /content/data/raw/pyro_sdis/labels/train.cache
+albumentations: Blur(p=0.01, blur_limit=(3, 7)), MedianBlur(p=0.01, blur_limit=(3, 7)), ToGray(p=0.01, method='weighted_average', num_output_channels=3), CLAHE(p=0.01, clip_limit=(1.0, 4.0), tile_grid_size=(8, 8))
+val: Fast image access ✅ (ping: 0.0±0.0 ms, read: 2699.1±958.8 MB/s, size: 93.7 KB)
+val: Scanning /content/data/raw/pyro_sdis/labels/train... 498 images, 0 backgrounds, 0 corrupt: 100% ━━━━━━━━━━━━ 498/498 1.8Kit/s 0.3s
+val: New cache created: /content/data/raw/pyro_sdis/labels/train.cache
+optimizer: 'optimizer=auto' found, ignoring 'lr0=0.01' and determining best 'optimizer' and 'lr0' automatically... 
+optimizer: AdamW(lr=0.002, momentum=0.9) with parameter groups 81 weight(decay=0.0), 88 weight(decay=0.0005), 87 bias(decay=0.0)
+Plotting labels to /content/drive/MyDrive/smoke-or-cloud/outputs/yolo/runs/smoke/labels.jpg...
+Using 3911 train, 498 val images for fraction=1.0 at imgsz=640
+Using 2 dataloader workers
+Logging results to /content/drive/MyDrive/smoke-or-cloud/outputs/yolo/runs/smoke
+Starting training for 25 epochs...
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+       1/25      7.56G      2.272      4.258      1.162         19        640: 100% ━━━━━━━━━━━━ 123/123 1.9it/s 1:06
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 1.3it/s 6.0s
+                   all        498        533     0.0387      0.445     0.0258    0.00926
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+       2/25      7.62G      2.168      1.704      1.133         12        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:02
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.6it/s 3.1s
+                   all        498        533      0.321      0.368      0.248     0.0916
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+       3/25      7.66G       2.16      1.633      1.112         21        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:02
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 1.6it/s 5.0s
+                   all        498        533      0.449      0.392      0.327      0.119
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+       4/25      7.62G      2.137       1.59      1.111         12        640: 100% ━━━━━━━━━━━━ 123/123 1.9it/s 1:04
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.4it/s 3.4s
+                   all        498        533      0.328      0.338      0.217     0.0872
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+       5/25      7.66G      2.034      1.491      1.093          9        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:03
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.2it/s 3.6s
+                   all        498        533      0.382      0.409      0.312      0.124
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+       6/25      7.62G      1.983      1.432      1.076         10        640: 100% ━━━━━━━━━━━━ 123/123 1.9it/s 1:04
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.4it/s 3.3s
+                   all        498        533      0.529      0.426      0.405      0.175
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+       7/25      7.66G      1.932      1.356      1.054         13        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:03
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.2it/s 3.6s
+                   all        498        533      0.451       0.49      0.414      0.163
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+       8/25      7.62G      1.862       1.32      1.046         13        640: 100% ━━━━━━━━━━━━ 123/123 2.1it/s 59.5s
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 1.5it/s 5.2s
+                   all        498        533      0.477      0.388      0.356      0.157
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+       9/25      7.66G      1.852      1.283      1.043         11        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:01
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.4it/s 3.3s
+                   all        498        533      0.527      0.421      0.411      0.169
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      10/25      7.62G      1.795      1.249      1.028         11        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:02
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.4it/s 3.3s
+                   all        498        533      0.474       0.47      0.404      0.172
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      11/25      7.66G      1.809      1.259      1.032         16        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:01
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 1.6it/s 5.0s
+                   all        498        533      0.503      0.381      0.358      0.154
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      12/25      7.62G      1.766      1.232      1.014         12        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:01
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.2it/s 3.6s
+                   all        498        533      0.518      0.437      0.397       0.16
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      13/25      7.66G       1.75       1.18      1.014         14        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:01
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.6it/s 3.1s
+                   all        498        533       0.48      0.458      0.421      0.163
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      14/25      7.62G      1.719      1.145      1.003         22        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:01
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 1.6it/s 5.0s
+                   all        498        533      0.563        0.5      0.471      0.205
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      15/25      7.66G      1.669      1.116     0.9981         16        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:03
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.2it/s 3.6s
+                   all        498        533      0.498      0.525      0.463      0.195
+Closing dataloader mosaic
+albumentations: Blur(p=0.01, blur_limit=(3, 7)), MedianBlur(p=0.01, blur_limit=(3, 7)), ToGray(p=0.01, method='weighted_average', num_output_channels=3), CLAHE(p=0.01, clip_limit=(1.0, 4.0), tile_grid_size=(8, 8))
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      16/25      7.62G      1.651      1.155      1.033          8        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:03
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.1it/s 3.8s
+                   all        498        533      0.534      0.418      0.431      0.179
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      17/25      7.66G      1.648      1.118      1.032          6        640: 100% ━━━━━━━━━━━━ 123/123 2.1it/s 58.6s
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 1.7it/s 4.6s
+                   all        498        533       0.52      0.477      0.447      0.188
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      18/25      7.62G      1.617      1.096      1.012         10        640: 100% ━━━━━━━━━━━━ 123/123 2.1it/s 58.5s
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.0it/s 4.0s
+                   all        498        533      0.533      0.477      0.443      0.203
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      19/25      7.67G       1.59      1.057     0.9993          9        640: 100% ━━━━━━━━━━━━ 123/123 2.1it/s 59.4s
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.6it/s 3.1s
+                   all        498        533      0.539      0.529      0.457      0.199
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      20/25      7.62G      1.553      1.031      1.001          6        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:00
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.6it/s 3.0s
+                   all        498        533      0.583      0.525      0.479      0.218
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      21/25      7.66G      1.547       1.02     0.9988          9        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:02
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 1.7it/s 4.8s
+                   all        498        533      0.544      0.536      0.507       0.22
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      22/25      7.62G      1.508     0.9852     0.9841          7        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:02
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.8it/s 2.9s
+                   all        498        533      0.565      0.522      0.506      0.218
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      23/25      7.66G      1.474     0.9609     0.9801          7        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:00
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.3it/s 3.5s
+                   all        498        533       0.54      0.552       0.51      0.225
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      24/25      7.62G      1.463     0.9304     0.9692          7        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:02
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 1.8it/s 4.4s
+                   all        498        533      0.595       0.55       0.54      0.248
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss  Instances       Size
+      25/25      7.66G      1.428     0.9063     0.9663          6        640: 100% ━━━━━━━━━━━━ 123/123 2.0it/s 1:02
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 2.3it/s 3.5s
+                   all        498        533      0.532      0.614      0.538       0.25
+
+25 epochs completed in 0.471 hours.
+Optimizer stripped from /content/drive/MyDrive/smoke-or-cloud/outputs/yolo/runs/smoke/weights/last.pt, 19.2MB
+Optimizer stripped from /content/drive/MyDrive/smoke-or-cloud/outputs/yolo/runs/smoke/weights/best.pt, 19.2MB
+
+Validating /content/drive/MyDrive/smoke-or-cloud/outputs/yolo/runs/smoke/weights/best.pt...
+Ultralytics 8.4.251 🚀 Python-3.13.18 torch-2.14.1+cu130 CUDA:0 (Tesla T4, 14913MiB)
+YOLO11s summary (fused): 100 layers, 9,413,187 parameters, 0 gradients, 21.4 GFLOPs
+                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 8/8 1.5it/s 5.3s
+                   all        498        533      0.531      0.612      0.538       0.25
+Speed: 0.2ms preprocess, 3.4ms inference, 0.0ms loss, 0.2ms postprocess per image
+Results saved to /content/drive/MyDrive/smoke-or-cloud/outputs/yolo/runs/smoke
+Best weights -> /content/drive/MyDrive/smoke-or-cloud/outputs/models/yolo_best.pt
+Candidates (lgbm_train): 100% 4954/4954 [01:32<00:00, 53.37it/s]
+[lgbm_train] 5870 candidates | true smoke 4143 | false alarm 1727 | unlabelled 0
+[lgbm_train] coverage 3956/4954 = 79.9% | small boxes 896/1255 = 71.4%
+Candidates (test): 100% 6389/6389 [02:08<00:00, 49.80it/s]
+[test] 4793 candidates | true smoke 1339 | false alarm 1775 | unlabelled 1679
+[test] coverage 1300/2049 = 63.4% | small boxes 395/748 = 52.8%
