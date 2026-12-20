@@ -438,8 +438,9 @@ Figürler `outputs/figures/` altına, tek komutla yeniden üretilebilir biçimde
   altına metin dosyası olarak konur ve kayıttan bağlanır.
 - #31: `requirements.txt` sürümleri sabitlenir (Colab'den `pip freeze`), tohumlar `config.py`
   içinde tek yerde, temiz bir Colab oturumunda sıfırdan bir tur.
-- #4: aday dosyaları paylaşılan bir Drive klasörüne konur; özellik yazanlar YOLO'yu
-  kendileri eğitmeden gerçek adaylarla çalışır. Aday kapsama oranı yazdırılır.
+- #4: YOLO modeli, aday dosyaları ve veri arşivi Arhan'ın Drive'ındaki ortak klasördedir
+  (link ve kullanımı: KURULUM.md 2.5). Özellik yazanlar YOLO'yu kendileri eğitmeden aynı
+  model, aynı adaylar ve aynı görüntülerle çalışır. Aday kapsama oranı yazdırılır.
 
 ### 6.9 Canlı demo, opsiyonel işler ve kesilenler
 

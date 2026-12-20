@@ -21,6 +21,7 @@ Kamera tabanlı orman yangını tespitinde bulut, sis ve pus yanlış alarmları
 | Colab notebook'u | Repo içinde: `notebooks/colab_runner.ipynb` | Kod içermez, sadece çalıştırır |
 | Veri (ham) | Herkesin **kendi** Google Drive'ı: `MyDrive/smoke-or-cloud/data/raw_snapshot.tar` | Repo'ya girmez |
 | Çıktılar (model, metrik) | Kendi Drive'ınız: `MyDrive/smoke-or-cloud/outputs` | Repo'ya girmez |
+| Ortak klasör: YOLO modeli, adaylar, veri arşivi | Arhan'ın Drive'ı, [paylaşılan `smoke-or-cloud` klasörü](https://drive.google.com/drive/folders/1p2RFa4jjZquClXg1rUjvOLC2vCIILxHk?usp=sharing) | Salt okunur. Kullanımı: 2.5 |
 | Hangi görüntü hangi bölmede | Repo içinde: `splits/manifest.csv` | Herkes aynı dosyayı kullanır, **değiştirilmez** |
 
 Veri setleri: Pyro-SDIS v2.0 (Hugging Face, 12.378 görüntü) ve HPWREN FIgLib'den 200 dizilik bir
@@ -83,9 +84,12 @@ kendi Secrets'ına ekler.
 |---|---|---|
 | Settings | Drive'ı bağlar, yolları ayarlar | Açılan izin penceresinde aynı Google hesabını seçin, **"Tümünü seç"** kutusunu işaretleyip Devam deyin. Çıktıda `Tesla T4` |
 | Get the code | Repo'yu indirir/günceller, testleri çalıştırır | Son commit satırı ve `... passed` |
-| Data | Drive'daki arşivi yerel diske açar (~1 dk) | `figlib  pyro_sdis`. İlk seferinizde "No archive on Drive yet" yazar → 2.2'ye geçin |
+| Data | Drive'daki arşivi yerel diske açar (~1 dk) | `figlib  pyro_sdis`. İlk seferinizde "No archive on Drive yet" yazar → 2.5 (ortak klasör) ya da 2.2 |
 
 ### 2.2 İlk seferinize özel: veriyi kendi Drive'ınıza indirmek
+Ortak klasörü kullanıyorsanız (2.5) bu bölümü atlayın: veri oradaki arşivden açılır, indirme
+ve 3 GB yer gerekmez.
+
 Drive'ınızda en az **3 GB boş yer** olsun.
 
 1. **Download the data** hücresini çalıştırın (yaklaşık 5 dakika). Beklenen satırlar:
@@ -103,7 +107,9 @@ Drive'ınızda en az **3 GB boş yer** olsun.
   aday ve özellik dosyaları geçersiz; "Get the code" hücresiyle güncel listeyi çekin.
   20 Aralık'ta FIgLib'in tamamı `test`'e alındı (YOLO'yu etkilemez); o tarihten önce
   üretilmiş aday ve özellik dosyaları da geçersiz.
-- **Stage 1 / Stage 2 / Evaluation:** eğitim ekipte koordineli yapılıyor. Kimin ne zaman
+- **Stage 1: ÇALIŞTIRMAYIN.** YOLO 21 Aralık'ta eğitildi; model ve adaylar ortak klasörde (2.5).
+  Yeniden eğitilen model farklı adaylar üretir ve sonuçlar karşılaştırılamaz olur.
+- **Stage 2 / Evaluation:** eğitim ekipte koordineli yapılıyor. Kimin ne zaman
   eğitim çalıştıracağını Arhan'la konuşun. Çıktılar sizin Drive'ınızdaki
   `smoke-or-cloud/outputs` klasörüne yazılır. YOLO eğitimi ve aday çıkarma T4'te tahminen
   30–45 dakika sürer.
@@ -116,6 +122,56 @@ Drive'ınızda en az **3 GB boş yer** olsun.
   !git -C {REPO_DIR} fetch -q origin
   !git -C {REPO_DIR} checkout DAL-ADI
   ```
+
+### 2.5 Ortak klasör: YOLO modeli, adaylar ve veri
+
+Arhan'ın Drive'ındaki `smoke-or-cloud` klasörü ekiple **görüntüleyen** olarak paylaşıldı:
+https://drive.google.com/drive/folders/1p2RFa4jjZquClXg1rUjvOLC2vCIILxHk?usp=sharing
+
+İçinde YOLO modeli (`outputs/models/yolo_best.pt`), aday kutular (`outputs/candidates/`, 4 dosya)
+ve veri arşivi (`data/raw_snapshot.tar`) var. Özellik, deney ya da görselleştirme işi yapan
+herkes YOLO'yu kendisi eğitmeden bunları kullanır.
+
+1. **Kısayol (bir kere).** Linki açın. Klasör adının yanındaki oka (ya da "Benimle
+   paylaşılanlar"da klasöre sağ tıklayıp **Düzenle**) → **Kısayol ekle** → **Drive'ım** →
+   Ekle. Sonra Drive'ım'da kısayola sağ tıklayıp **Yeniden adlandır**:
+   `smoke-or-cloud-ortak`. Kısayolun adı `smoke-or-cloud` **kalmasın**: notebook sizin kendi
+   klasörünüzü bu adla arar, karışırsa çıktılar yazılamaz.
+2. **Veri (her oturumda, 2.2 yerine).** Settings hücresinden sonra yeni bir hücrede:
+   ```python
+   SHARED = "/content/drive/MyDrive/smoke-or-cloud-ortak"
+   SNAPSHOT = f"{SHARED}/data/raw_snapshot.tar"
+   ```
+   Ardından **Data** hücresi arşivi ortak klasörden açar. Çıktıda `figlib  pyro_sdis` görünmeli.
+   Herkes aynı arşivi kullandığı için görüntüler birebir aynıdır.
+3. **Model ve adaylar (bir kere; Arhan yeni aday üretti derse tekrar).** Settings'ten sonra
+   yeni bir hücrede:
+   ```python
+   # Ortak klasörden YOLO modelini ve adayları kendi Drive'ınıza kopyalar
+   import os, shutil
+   SHARED = "/content/drive/MyDrive/smoke-or-cloud-ortak"   # 1. adımdaki kısayol
+   FILES = ["outputs/models/yolo_best.pt",
+            "outputs/candidates/lgbm_train_candidates.csv", "outputs/candidates/lgbm_train_meta.json",
+            "outputs/candidates/test_candidates.csv", "outputs/candidates/test_meta.json"]
+   missing = [f for f in FILES if not os.path.exists(f"{SHARED}/{f}")]
+   if not os.path.isdir(SHARED):
+       print("Kısayol bulunamadı:", SHARED, "-> KURULUM.md 2.5, 1. adım")
+   elif missing:
+       print("Ortak klasörde eksik:", missing, "-> Arhan'a yazın")
+   else:
+       for f in FILES:
+           dst = f"{DRIVE_DIR}/{f}"
+           os.makedirs(os.path.dirname(dst), exist_ok=True)
+           shutil.copy2(f"{SHARED}/{f}", dst)
+           print(f"{os.path.getsize(dst) / 1e6:6.1f} MB  {dst}")
+   ```
+   Beş satır yazmalı; `yolo_best.pt` yaklaşık 19 MB, aday dosyaları 1–2 MB. Kopyalar sizin
+   `MyDrive/smoke-or-cloud/outputs/` klasörünüze gider; Stage 2 ve özellik scriptleri oradan
+   okur.
+
+Kısayol Colab'de görünmüyorsa (`Kısayol bulunamadı`), Drive'ı yeniden bağlayın
+(Settings hücresi) ve adı kontrol edin. Yine olmazsa veriyi 2.2'deki gibi indirin ve beş
+dosyayı ortak klasörden elle indirip kendi `outputs` klasörünüze aynı yollarla yükleyin.
 
 ---
 
