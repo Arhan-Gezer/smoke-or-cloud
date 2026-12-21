@@ -232,9 +232,14 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
   `max_depth 4`, `class_weight="balanced"`.
 - 5 katlı `StratifiedGroupKFold`, gruplar `group` sütunudur (kule). Aynı
   kulenin adayları bir katın iki yanına düşmez.
-- Karar eşiği kat dışı (OOF) tahminlerde F1'i en yüksek yapan değerdir; meta dosyasına
-  yazılır.
+- Karar eşiği, kat dışı (OOF) olasılıklarla `lgbm_train` üzerinde **kutu düzeyi F1**'i en
+  yüksek yapan değerdir; `yolo_tuned` eşiği de aynı kuralla seçilir (K20). Kuralın uygulandığı
+  tablo etiket dosyalarını okur; dosyalar eksikse komut hata verir (Data hücresi).
+- Meta dosyasında: eşik ve kuralı, kat dışı AUC, `yolo_conf_auc` (YOLO güveninin tek başına
+  AUC'si; doğrulayıcının geçmesi gereken sayı), eşikteki kutu düzeyi ve aday düzeyi
+  precision/recall/F1.
 - `--no-yolo-conf`: `yolo_conf` sütunu olmadan eğitir (etiket `dip_only`).
+- `--drop-group G`, `--only-group G`, `--ablation`: ablasyon (#19, bölüm 6.7).
 - Çıktı: `models/lgbm_{tag}.pkl`, `models/lgbm_{tag}_meta.json`,
   `metrics/feature_importance_{tag}.csv`.
 
@@ -247,12 +252,22 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
   başına ayrı (`false_alarm_rate_pyro_sdis`, `false_alarm_rate_figlib`).
 - **Kutusuz duman karelerinde tespit oranı** (FIgLib tutuşma sonrası): en az bir kutu
   tutulan karelerin oranı.
+- **Görüntü düzeyi karışıklık matrisi** (#18): her yöntem için Pyro-SDIS, FIgLib ve toplam;
+  TP/FN/FP/TN ve görüntü düzeyi P/R/F1. Bir dumanlı görselde herhangi bir kutu tutulduysa
+  tespit sayılır; bu yüzden kutu düzeyinden cömerttir. `yolo_tuned` ve
+  `verifier_with_conf` için figür.
+- **FIgLib'de zamana göre alarm oranı** (#18, K21): tutuşmadan önceki kareler (hepsi yanlış
+  alarm) ve tutuşmadan sonra (0, 5], (5, 10], (10, 20], (20, 40] dakikalık dilimler.
+- **Aday kapsaması**: test kutularının adaylarda yakalanan payı (recall tavanı) ve Aşama 2'ye
+  geçemeyen aday sayısı.
 - Eşik taraması (`pr_sweep.csv`): her yöntem için 0.05 adımla.
 - `yolo_tuned` eşiği `lgbm_train` adaylarında kutu düzeyi F1'e göre seçilir; test'e
   dokunulmaz.
-- Çıktı: `metrics/comparison_table.csv`, `pr_sweep.csv`, `test_predictions.csv`,
-  `evaluation_report.json`. `models/` altındaki bütün `lgbm_*_meta.json` doğrulayıcıları
-  kendiliğinden tabloya girer.
+- Çıktı: `metrics/comparison_table.csv`, `pr_sweep.csv`, `image_confusion.csv`,
+  `figlib_detection_by_time.csv`, `ablation_table.csv`, `test_predictions.csv`,
+  `evaluation_report.json`; `figures/confusion_<yöntem>.png`. `models/` altındaki bütün
+  `lgbm_*_meta.json` doğrulayıcıları kendiliğinden tabloya girer. Konsola temel dört yöntem
+  ve ablasyon özeti yazılır; ablasyon modellerinin bütün satırları CSV'lerdedir.
 
 ### 5.5 Diğer
 
@@ -422,8 +437,8 @@ kadar farklı?
 
 | # | İş | Tasarım |
 |---|---|---|
-| 18 | Karışıklık matrisi ve kaynak kırılımı | `evaluate.py`'ye: görüntü düzeyinde karışıklık matrisi (dumanlı/dumansız × alarm var/yok) ve görüntü düzeyi P/R/F1; bütün metrikler Pyro-SDIS ve FIgLib için ayrı |
-| 19 | Ablasyon | `train_lgbm.py --drop-group <grup>` ve `--only-group <grup...>`; etiketler `drop_<grup>`, `only_<grup>`. Özellikler bir kez hesaplanır, yalnızca LightGBM yeniden eğitilir. Tablo: her grup çıkarılınca ve tek başınayken F1, recall, yanlış alarm oranı; YOLO güveni var/yok; CLAHE açık/kapalı |
+| 18 | Karışıklık matrisi ve kaynak kırılımı (kod var) | `evaluate.py`: görüntü düzeyinde karışıklık matrisi (dumanlı/dumansız × alarm var/yok) ve görüntü düzeyi P/R/F1, Pyro-SDIS, FIgLib ve toplam; FIgLib'de zamana göre alarm oranı; aday kapsaması (bölüm 5.4) |
+| 19 | Ablasyon (kod var) | `train_lgbm.py --ablation`: `with_conf`, `dip_only` ve her grup için `drop_<grup>` (YOLO güveni + o grup hariç her şey) ile `only_<grup>` (yalnız o grup, YOLO güveni yok). Tek tek: `--drop-group`, `--only-group`. Özellikler bir kez hesaplanır, yalnızca LightGBM yeniden eğitilir. `evaluate.py` `metrics/ablation_table.csv`'yi yazar: F1, recall, iki kaynakta yanlış alarm oranı ve `with_conf`'a göre fark. CLAHE açık/kapalı karşılaştırması #14'ün işidir |
 | 20 | PR eğrisi ve çalışma noktası | `yolo` ile doğrulayıcı tek grafikte. Sunumun ana sayısı: sabit recall'da (ör. 0.90) yanlış alarm oranı farkı |
 | 21 | Özellik önemi ve SHAP | Gain önemi (ilk 15). SHAP: `model.predict(X, pred_contrib=True)`; ek kütüphane gerekmez |
 | 22 | Görselleştirme | `src/visualize.py`: DIP adımları paneli (orijinal → HSV/LAB → Sobel → dark channel/iletim → gökyüzü maskesi ve ufuk → CLAHE); tahmin görselleri (kabul yeşil, ret kırmızı, kaçırılan gerçek kutu sarı); aynı sahnede YOLO ile YOLO+doğrulayıcı yan yana |
@@ -560,17 +575,18 @@ Bu kararlar ekipçe konuşulmadan değiştirilmez.
 | K17 | Rapor ve slaytlar İngilizce (21.12.2026) | Şartname İngilizce ve rapor başlıklarını İngilizce veriyor |
 | K18 | Teslim zip'indeki `src/` klasörüne repo'nun git'te izlenen bütün dosyaları konur (`git archive`); veri, çıktılar ve model ağırlıkları girmez (21.12.2026) | Şartname "bütün kaynak kod `src/` içinde" diyor; kod `scripts/`, `splits/` ve `tests/` olmadan çalıştırılamaz ve tekrarlanamaz (#34) |
 | K19 | Canlı demo, sunum bilgisayarında internetsiz çalışan bir komut satırı scriptidir: `src/demo.py` (21.12.2026) | Sunum anında Colab oturumu ya da internet koparsa demo durur; yerel script bu riski taşımaz. Model dosyaları ve örnek sahneler sunumdan önce bilgisayara indirilir (#30) |
+| K20 | Doğrulayıcının eşiği `yolo_tuned` ile aynı kuralla seçilir: `lgbm_train`'de kutu düzeyi F1, kat dışı olasılıklarla (21.12.2026) | Önceki kural aday düzeyi F1'di. Adayların yaklaşık %70'i gerçek duman olduğu için "hepsini tut" tek başına F1 0.83 veriyordu; 21.12 koşusunda iki doğrulayıcının eşiği de aralığın en altına (0.05) düştü ve neredeyse hiçbir aday elenmedi. Aynı dumana düşen ikinci kutu aday düzeyinde "gerçek duman", kutu düzeyinde yanlış pozitiftir. İki yöntem aynı ölçüyle, yalnızca eğitim verisinde ayarlanır; test'e bakılmaz |
+| K21 | FIgLib'de tespit, tutuşmadan sonraki dakikaya göre dilimlenerek de raporlanır (21.12.2026, A6) | İlk dakikalarda duman çoğu karede görünmüyor; tek bir oran yanıltıcı olur. Tutuşma öncesi karelerin alarm oranı aynı tabloda yanlış alarm referansıdır |
 
 ## 10. Açık kararlar
 
 Karar verilene kadar "varsayılan" geçerlidir. Ajanlar bu maddelerde kendi başına seçim
-yapmaz. A1–A3 20.12.2026'da (K14–K16), A7 21.12.2026'da (K19) karara bağlandı.
+yapmaz. A1–A3 20.12.2026'da (K14–K16), A7 ve A6 21.12.2026'da (K19, K21) karara bağlandı.
 
 | # | Konu | Seçenekler | Varsayılan |
 |---|---|---|---|
 | A4 | Rapor aracı | Overleaf, Google Docs ya da Word (#8) | — |
 | A5 | Grup adı | Zip adında gerekli: `FinalProject_<GrupAdı>.zip` (#1) | — |
-| A6 | FIgLib'de tespit oranını tutuşmadan sonraki dakikaya göre raporlamak | Tutuşmadan sonraki ilk dakikalarda duman çoğu karede görünmüyor; tek bir oran yanıltıcı olur. #18'e eklenmesi önerisi | eklenmedi |
 
 ## 11. Bilinen sorunlar ve riskler
 

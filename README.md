@@ -23,10 +23,11 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 |---|---|
 | Data download (Pyro-SDIS v2.0, FIgLib sample) | done on Colab; archive on Drive |
 | Splits by tower (`splits/manifest.csv`, 16,292 images, 26 Pyro-SDIS towers; all of FIgLib in `test`) | committed, last changed on 20.12.2026 (see Splits); do not regenerate |
-| Stage 1: YOLO training and candidate extraction (prints candidate coverage) | ported; the first run used the leaky split and must be repeated |
-| Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below) |
-| Evaluation against a tuned YOLO baseline | rewritten |
-| Sky mask, horizon, transmission map, histogram features, CLAHE, ablation | planned, GitHub issues #10–#19 |
+| Stage 1: YOLO training and candidate extraction (prints candidate coverage) | trained on 21.12.2026 with the corrected split; results in `docs/deneyler.md` |
+| Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below); threshold chosen by box-level F1 like the YOLO baseline (21.12.2026) |
+| Extra feature groups (`src/features/`) | skeleton in place; sky, horizon, transmission, histogram features are GitHub issues #10–#13 |
+| Evaluation against a tuned YOLO baseline | rewritten; image-level confusion per source, FIgLib by minutes after ignition, ablation table (#18, #19) |
+| CLAHE pre-processing, PR curves, feature importance, figures, demo | planned, GitHub issues #14, #20–#23, #30 |
 | Report figures | next step |
 
 ## Repository layout
@@ -114,6 +115,7 @@ python src/yolo_detector.py --train           # Stage 1
 python src/dip_features.py                    # Stage 2a
 python src/train_lgbm.py                      # Stage 2b, with yolo_conf
 python src/train_lgbm.py --no-yolo-conf       # Stage 2b, classical features only
+python src/train_lgbm.py --ablation           # optional: drop / keep each feature group
 python src/evaluate.py
 ```
 

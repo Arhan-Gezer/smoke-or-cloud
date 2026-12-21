@@ -12,51 +12,114 @@ Reported per method:
   * false-alarm rate: share of smoke-free images with at least one kept box, per source.
   * detection rate on smoke frames that have no boxes (FIgLib after ignition).
   * a threshold sweep per method (PR curve data) in metrics/pr_sweep.csv.
+  * an image-level confusion matrix per source (metrics/image_confusion.csv), with
+    figures for yolo_tuned and verifier_with_conf (figures/confusion_<method>.png).
+  * FIgLib alarm rate by time since ignition (metrics/figlib_detection_by_time.csv).
+  * ablation table over every verifier found (metrics/ablation_table.csv).
+
+Two levels of measurement, and why both are reported:
+  * Box level (TP/FP/FN, precision, recall, F1) measures Pyro-SDIS only, because FIgLib
+    frames have no boxes. A smoke-free FIgLib frame still adds false positives there.
+  * Image level (confusion matrix, false-alarm and detection rates) covers both sources.
+    It is lenient: on a smoke image, an alarm counts as a detection even if the kept
+    box sits on a cloud next to the smoke. Box-level recall is the strict number.
+
+Every threshold (the YOLO baseline and each verifier) is chosen by box-level F1 on
+lgbm_train; the test split is never used to choose anything.
 """
 import json
 import pickle
+import re
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from boxes import compute_iou, load_gt_boxes
-from config import CANDIDATES_DIR, DATA_DIR, FEATURES_DIR, IOU_MATCH_THRESHOLD, METRICS_DIR, MODELS_DIR
+from boxes import load_gt_boxes
+from config import (CANDIDATES_DIR, DATA_DIR, FEATURES_DIR, FIGURES_DIR, IOU_MATCH_THRESHOLD, METRICS_DIR,
+                    MODELS_DIR)
 from yolo_detector import load_manifest
 
+SOURCE_ORDER = ("pyro_sdis", "figlib")
+SOURCE_LABELS = {"pyro_sdis": "Pyro-SDIS", "figlib": "FIgLib", "all": "All test images"}
+CONFUSION_FIGURE_METHODS = ("yolo_tuned", "verifier_with_conf")
+BASE_METHODS = ("yolo_low", "yolo_tuned", "verifier_with_conf", "verifier_dip_only")
+# FIgLib windows after ignition, in minutes, closed on the right: (0, 5], (5, 10], ...
+FIGLIB_WINDOWS_MIN = (0, 5, 10, 20, 40)
+FIGLIB_OFFSET = re.compile(r"_([mp])(\d+)\.[A-Za-z]+$")   # _m00120 = 120 s before, _p00120 = after
 
-def detection_counts(kept, total_gt):
-    """TP/FP/FN over labelled images. `kept` holds the boxes a method keeps, with a `score`."""
-    tp = fp = 0
-    for rel_path, group in kept.groupby("rel_path"):
-        first = group.iloc[0]
-        if bool(first["has_boxes"]):
-            gt = load_gt_boxes(DATA_DIR / first["label_rel_path"], int(first["img_w"]), int(first["img_h"]))
-        elif not bool(first["has_smoke"]):
-            gt = []
-        else:
-            continue  # smoke frame without boxes: handled by the image-level detection rate
-        matched = set()
-        for _, row in group.sort_values("score", ascending=False).iterrows():
-            box = [row["x1"], row["y1"], row["x2"], row["y2"]]
-            best_iou, best_idx = 0.0, -1
-            for idx, g in enumerate(gt):
-                if idx in matched:
-                    continue
-                iou = compute_iou(box, g)
-                if iou > best_iou:
-                    best_iou, best_idx = iou, idx
-            if best_idx >= 0 and best_iou >= IOU_MATCH_THRESHOLD:
-                tp += 1
-                matched.add(best_idx)
-            else:
-                fp += 1
-    fn = max(0, total_gt - tp)
+
+@lru_cache(maxsize=None)
+def _gt_boxes_cached(label_path, img_w, img_h):
+    return tuple(tuple(b) for b in load_gt_boxes(label_path, img_w, img_h))
+
+
+def gt_boxes(label_rel_path, img_w, img_h):
+    """Ground-truth boxes of one image. Each label file is read once per run: the threshold
+    sweep and the ablation models ask for the same files again and again."""
+    return [list(b) for b in _gt_boxes_cached(str(DATA_DIR / label_rel_path), int(img_w), int(img_h))]
+
+
+def prf(tp, fp, fn):
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-    return {"TP": tp, "FP": fp, "FN": fn, "precision": round(precision, 4),
-            "recall": round(recall, 4), "F1": round(f1, 4)}
+    return round(float(precision), 4), round(float(recall), 4), round(float(f1), 4)
+
+
+def iou_matrix(boxes, gt):
+    """IoU of every box against every ground-truth box; same arithmetic as boxes.compute_iou."""
+    x_a = np.maximum(boxes[:, None, 0], gt[None, :, 0])
+    y_a = np.maximum(boxes[:, None, 1], gt[None, :, 1])
+    x_b = np.minimum(boxes[:, None, 2], gt[None, :, 2])
+    y_b = np.minimum(boxes[:, None, 3], gt[None, :, 3])
+    inter = np.maximum(0.0, x_b - x_a) * np.maximum(0.0, y_b - y_a)
+    area_a = (np.maximum(0.0, boxes[:, 2] - boxes[:, 0]) * np.maximum(0.0, boxes[:, 3] - boxes[:, 1]))[:, None]
+    area_b = (np.maximum(0.0, gt[:, 2] - gt[:, 0]) * np.maximum(0.0, gt[:, 3] - gt[:, 1]))[None, :]
+    union = area_a + area_b - inter
+    return np.divide(inter, union, out=np.zeros_like(inter), where=union > 0)
+
+
+def detection_counts(kept, total_gt):
+    """TP/FP/FN over labelled images. `kept` holds the boxes a method keeps, with a `score`.
+
+    Within an image, boxes are taken by descending score (ties keep table order) and each
+    one is matched to the unmatched ground-truth box it overlaps most; IoU >= 0.30 is a TP.
+    """
+    tp = fp = 0
+    if len(kept):
+        k = kept.sort_values(["rel_path", "score"], ascending=[True, False], kind="mergesort")
+        paths = k["rel_path"].to_numpy()
+        boxes = k[["x1", "y1", "x2", "y2"]].to_numpy(dtype=float)
+        has_boxes = k["has_boxes"].astype(bool).to_numpy()
+        has_smoke = k["has_smoke"].astype(bool).to_numpy()
+        labels, widths, heights = k["label_rel_path"].to_numpy(), k["img_w"].to_numpy(), k["img_h"].to_numpy()
+        starts = np.flatnonzero(np.r_[True, paths[1:] != paths[:-1]])
+        for start, end in zip(starts, np.r_[starts[1:], len(paths)]):
+            if has_boxes[start]:
+                gt = gt_boxes(labels[start], widths[start], heights[start])
+            elif not has_smoke[start]:
+                gt = []
+            else:
+                continue  # smoke frame without boxes: handled by the image-level detection rate
+            if not gt:
+                fp += int(end - start)
+                continue
+            ious = iou_matrix(boxes[start:end], np.asarray(gt, dtype=float))
+            matched = np.zeros(len(gt), dtype=bool)
+            for row in ious:
+                free = np.where(matched, -1.0, row)
+                best = int(np.argmax(free))
+                if free[best] > 0 and free[best] >= IOU_MATCH_THRESHOLD:
+                    tp += 1
+                    matched[best] = True
+                else:
+                    fp += 1
+    tp, fp = int(tp), int(fp)
+    fn = max(0, int(total_gt) - tp)
+    precision, recall, f1 = prf(tp, fp, fn)
+    return {"TP": tp, "FP": fp, "FN": fn, "precision": precision, "recall": recall, "F1": f1}
 
 
 def image_level_rates(kept, images):
@@ -76,12 +139,189 @@ def image_level_rates(kept, images):
     return out
 
 
-def tune_yolo_threshold(train_feats, train_gt, grid=np.arange(0.15, 0.91, 0.01)):
-    best = (-1.0, 0.5)
+def ordered_sources(images):
+    present = set(images["source"])
+    return [s for s in SOURCE_ORDER if s in present] + sorted(present - set(SOURCE_ORDER))
+
+
+def image_confusion(kept, images):
+    """Image-level confusion matrix per source and over all test images.
+
+    Positive image: has_smoke. Alarm: the method keeps at least one box on the image.
+    Returns one dict per source plus "all": TP, FN, FP, TN, precision, recall, F1.
+    """
+    alarm = images["rel_path"].isin(set(kept["rel_path"])).to_numpy()
+    smoke = images["has_smoke"].astype(bool).to_numpy()
+    rows = []
+    for source in ordered_sources(images) + ["all"]:
+        part = np.ones(len(images), bool) if source == "all" else (images["source"] == source).to_numpy()
+        tp = int((part & smoke & alarm).sum())
+        fn = int((part & smoke & ~alarm).sum())
+        fp = int((part & ~smoke & alarm).sum())
+        tn = int((part & ~smoke & ~alarm).sum())
+        precision, recall, f1 = prf(tp, fp, fn)
+        rows.append({"source": source, "TP": tp, "FN": fn, "FP": fp, "TN": tn,
+                     "precision": precision, "recall": recall, "F1": f1})
+    return rows
+
+
+def seconds_from_ignition(image_name):
+    """FIgLib frame name -> seconds relative to ignition (negative = before). None if unknown."""
+    match = FIGLIB_OFFSET.search(str(image_name))
+    if not match:
+        return None
+    seconds = int(match.group(2))
+    return seconds if match.group(1) == "p" else -seconds
+
+
+def figlib_detection_by_time(kept, images, windows=FIGLIB_WINDOWS_MIN):
+    """Share of FIgLib frames with an alarm, before ignition and per window after it.
+
+    Before ignition every alarm is false; after ignition an alarm counts as a detection
+    (image level, see the module docstring). Windows are closed on the right, so a frame
+    exactly 5 minutes after ignition falls in "0-5 min".
+    """
+    fig = images[images["source"] == "figlib"]
+    if fig.empty:
+        return []
+    offset = fig["image_name"].map(seconds_from_ignition).astype(float).to_numpy()
+    alarm = fig["rel_path"].isin(set(kept["rel_path"])).to_numpy()
+    masks = [("before_ignition", offset < 0)]
+    for lo, hi in zip(windows[:-1], windows[1:]):
+        masks.append((f"{lo}-{hi} min", (offset > lo * 60) & (offset <= hi * 60)))
+    late = offset > windows[-1] * 60
+    if late.any():
+        masks.append((f">{windows[-1]} min", late))
+    rows = []
+    for window, mask in masks:
+        n = int(mask.sum())
+        hits = int((mask & alarm).sum())
+        rows.append({"window": window, "frames": n, "alarmed": hits,
+                     "alarm_rate": round(hits / n, 4) if n else None})
+    return rows
+
+
+def contrast_with_white(rgba):
+    """WCAG contrast ratio of white text on a fill colour (r, g, b in 0..1)."""
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgba[:3]]
+    luminance = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return 1.05 / (luminance + 0.05)
+
+
+def plot_confusion(rows, method, path):
+    """2x2 confusion matrix per source (rows: actual, columns: predicted), saved as PNG.
+
+    Cell shade = share of the actual class (row), so the diagonal reads as recall and
+    specificity whatever the class sizes are; cells show the count and that share.
+    """
+    from matplotlib.colors import LinearSegmentedColormap
+    from matplotlib.figure import Figure
+    from matplotlib.patches import Rectangle
+
+    ink, ink_secondary = "#191919", "#666666"
+    blues = LinearSegmentedColormap.from_list(
+        "seq_blue", ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"])
+    fig = Figure(figsize=(3.4 * len(rows), 3.6), facecolor="#ffffff")
+    axes = np.atleast_1d(fig.subplots(1, len(rows)))
+    for ax, row in zip(axes, rows):
+        counts = np.array([[row["TP"], row["FN"]], [row["FP"], row["TN"]]])
+        totals = counts.sum(axis=1, keepdims=True)
+        share = np.divide(counts, totals, out=np.zeros_like(counts, float), where=totals > 0)
+        for (i, j), value in np.ndenumerate(counts):
+            fill = blues(share[i, j])
+            ax.add_patch(Rectangle((j, i), 1, 1, facecolor=fill, edgecolor="#ffffff", linewidth=2))
+            text = "#ffffff" if contrast_with_white(fill) >= 4.5 else ink
+            ax.text(j + 0.5, i + 0.45, f"{value}", ha="center", va="center", fontsize=13, color=text)
+            ax.text(j + 0.5, i + 0.68, f"{share[i, j]:.0%}", ha="center", va="center", fontsize=9, color=text)
+        ax.set_xlim(0, 2)
+        ax.set_ylim(2, 0)
+        ax.set_aspect("equal")
+        ax.set_xticks([0.5, 1.5], ["alarm", "no alarm"], color=ink_secondary)
+        ax.set_yticks([0.5, 1.5], ["smoke", "no smoke"], color=ink_secondary)
+        ax.tick_params(length=0)
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+        ax.set_xlabel("predicted", color=ink_secondary)
+        ax.set_title(f"{SOURCE_LABELS.get(row['source'], row['source'])} (n={int(counts.sum())})\n"
+                     f"precision {row['precision']:.2f} · recall {row['recall']:.2f}", fontsize=10, color=ink)
+    axes[0].set_ylabel("actual", color=ink_secondary)
+    fig.suptitle(f"Image-level confusion matrix: {method}", color=ink, fontsize=12)
+    fig.tight_layout()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150)
+
+
+def ablation_table(rows, metas):
+    """One row per verifier, with the change against verifier_with_conf.
+
+    rows: comparison-table rows keyed by method key; metas: verifier meta by method key.
+    """
+    out = []
+    for key, meta in metas.items():
+        row = rows[key]
+        out.append({"method": meta["tag"], "n_features": len(meta["feature_cols"]),
+                    "precision": row["precision"], "recall": row["recall"], "F1": row["F1"],
+                    "false_alarm_rate_pyro_sdis": row.get("false_alarm_rate_pyro_sdis"),
+                    "false_alarm_rate_figlib": row.get("false_alarm_rate_figlib"),
+                    "detection_rate_unboxed_smoke": row.get("detection_rate_unboxed_smoke")})
+    table = pd.DataFrame(out)
+    if table.empty:
+        return table
+    order = {"with_conf": 0, "dip_only": 1}
+    table = (table.assign(_o=table["method"].map(lambda m: order.get(m, 2 if m.startswith("drop_") else 3)))
+             .sort_values(["_o", "method"]).drop(columns="_o").reset_index(drop=True))
+    ref = table[table["method"] == "with_conf"]
+    if len(ref):
+        table["delta_F1"] = (table["F1"] - ref["F1"].iloc[0]).round(4)
+        table["delta_far_pyro"] = (table["false_alarm_rate_pyro_sdis"].astype(float)
+                                   - float(ref["false_alarm_rate_pyro_sdis"].iloc[0])).round(4)
+    else:
+        table["delta_F1"] = np.nan
+        table["delta_far_pyro"] = np.nan
+    return table
+
+
+def candidate_report():
+    """Recall ceiling set by Stage 1 and the candidates lost before Stage 2."""
+    meta = json.loads((CANDIDATES_DIR / "test_meta.json").read_text())
+    coverage = {"covered": meta.get("covered"), "gt_boxes": meta.get("gt_boxes"),
+                "small_covered": meta.get("small_covered"), "small": meta.get("small")}
+    for name, num, den in (("coverage", "covered", "gt_boxes"), ("small_coverage", "small_covered", "small")):
+        coverage[name] = round(coverage[num] / coverage[den], 4) if coverage[num] is not None and coverage[den] else None
+    n_candidates = len(pd.read_csv(CANDIDATES_DIR / "test_candidates.csv", usecols=["rel_path"]))
+    n_features = len(pd.read_csv(FEATURES_DIR / "test_features.csv", usecols=["rel_path"]))
+    return coverage, n_candidates - n_features, n_candidates
+
+
+def check_label_files(table):
+    """Fail loudly when label files are missing: load_gt_boxes would read them as "no smoke"
+    and every threshold chosen on this table would be wrong."""
+    paths = table.loc[table["has_boxes"].astype(bool), "label_rel_path"].dropna().unique()
+    missing = [p for p in paths if not (DATA_DIR / p).exists()]
+    if missing:
+        raise FileNotFoundError(f"{len(missing)} of {len(paths)} label files are missing under {DATA_DIR} "
+                                f"(e.g. {missing[0]}). Run the Data cell first.")
+
+
+def best_box_f1_threshold(table, scores, total_gt, grid):
+    """Threshold on `scores` that maximises box-level F1 on `table` (ties: the higher threshold).
+
+    The same rule picks the YOLO baseline threshold and the verifier thresholds, both on
+    lgbm_train, so the methods are compared on one yardstick. Returns (threshold, counts).
+    """
+    check_label_files(table)
+    scored = table.assign(score=np.asarray(scores, dtype=float))
+    best = None
     for t in grid:
-        kept = train_feats[train_feats["yolo_conf"] >= t].assign(score=lambda d: d["yolo_conf"])
-        best = max(best, (detection_counts(kept, train_gt)["F1"], float(round(t, 2))))
-    return best[1]
+        t = float(round(t, 2))
+        counts = detection_counts(scored[scored["score"] >= t], total_gt)
+        if best is None or (counts["F1"], t) > (best[1]["F1"], best[0]):
+            best = (t, counts)
+    return best
+
+
+def tune_yolo_threshold(train_feats, train_gt, grid=np.arange(0.15, 0.91, 0.01)):
+    return best_box_f1_threshold(train_feats, train_feats["yolo_conf"], train_gt, grid)[0]
 
 
 def load_verifiers():
@@ -101,42 +341,90 @@ def run_evaluation():
     images = load_manifest("test")
 
     t_yolo = tune_yolo_threshold(train, train_gt)
-    methods = {
-        "yolo_low (conf>=0.15)": (test["yolo_conf"].to_numpy(), 0.0),
-        f"yolo_tuned (conf>={t_yolo:.2f})": (test["yolo_conf"].to_numpy(), t_yolo),
-    }
+    # (key, label, scores, threshold); key is the short name used in every CSV
+    methods = [
+        ("yolo_low", "yolo_low (conf>=0.15)", test["yolo_conf"].to_numpy(), 0.0),
+        ("yolo_tuned", f"yolo_tuned (conf>={t_yolo:.2f})", test["yolo_conf"].to_numpy(), t_yolo),
+    ]
+    verifier_meta = {}
     for meta, model in load_verifiers():
+        key = f"verifier_{meta['tag']}"
         probs = model.predict_proba(test[meta["feature_cols"]])[:, 1]
         test[f"prob_{meta['tag']}"] = probs
-        methods[f"verifier_{meta['tag']} (p>={meta['threshold']:.2f})"] = (probs, meta["threshold"])
+        methods.append((key, f"{key} (p>={meta['threshold']:.2f})", probs, meta["threshold"]))
+        verifier_meta[key] = meta
 
-    rows, sweep = [], []
-    for name, (scores, threshold) in methods.items():
+    rows, rows_by_key, sweep, confusion, by_time = [], {}, [], [], []
+    for key, label, scores, threshold in methods:
         scored = test.assign(score=scores)
         kept = scored[scored["score"] >= threshold]
-        rows.append({"method": name, **detection_counts(kept, test_gt), **image_level_rates(kept, images)})
+        row = {"method": label, **detection_counts(kept, test_gt), **image_level_rates(kept, images)}
+        rows.append(row)
+        rows_by_key[key] = row
+        confusion += [{"method": key, **r} for r in image_confusion(kept, images)]
+        by_time += [{"method": key, **r} for r in figlib_detection_by_time(kept, images)]
         for t in np.arange(0.05, 1.0, 0.05):
             k = scored[scored["score"] >= t]
-            sweep.append({"method": name.split(" ")[0], "threshold": round(float(t), 2),
+            sweep.append({"method": key, "threshold": round(float(t), 2),
                           **detection_counts(k, test_gt), **image_level_rates(k, images)})
 
     METRICS_DIR.mkdir(parents=True, exist_ok=True)
     table = pd.DataFrame(rows)
     table.to_csv(METRICS_DIR / "comparison_table.csv", index=False)
     pd.DataFrame(sweep).to_csv(METRICS_DIR / "pr_sweep.csv", index=False)
+    pd.DataFrame(confusion).to_csv(METRICS_DIR / "image_confusion.csv", index=False)
+    pd.DataFrame(by_time).to_csv(METRICS_DIR / "figlib_detection_by_time.csv", index=False)
+    ablation = ablation_table(rows_by_key, verifier_meta)
+    if not ablation.empty:
+        ablation.to_csv(METRICS_DIR / "ablation_table.csv", index=False)
     test.to_csv(METRICS_DIR / "test_predictions.csv", index=False)
+    try:
+        import matplotlib  # noqa: F401  (Colab has it; the light test install may not)
+        for key in CONFUSION_FIGURE_METHODS:
+            method_rows = [r for r in confusion if r["method"] == key]
+            if method_rows:
+                plot_confusion(method_rows, key, FIGURES_DIR / f"confusion_{key}.png")
+    except ImportError:
+        print("matplotlib not installed: confusion figures skipped")
+
+    coverage, dropped, n_candidates = candidate_report()
     report = {
         "test_images": int(len(images)),
         "test_gt_boxes": int(test_gt),
         "test_images_by_source": images["source"].value_counts().to_dict(),
         "yolo_threshold_tuned_on_lgbm_train": t_yolo,
+        "candidate_coverage": coverage,
+        "dropped_tiny_candidates": int(dropped),
         "methods": rows,
+        "image_confusion": confusion,
+        "figlib_detection_by_time": by_time,
     }
     (METRICS_DIR / "evaluation_report.json").write_text(json.dumps(report, indent=2))
 
+    base = [key for key, *_ in methods if not key.startswith(("verifier_drop_", "verifier_only_"))]
     print(f"TEST: {len(images)} images | {test_gt} ground-truth smoke boxes | "
           f"by source: {report['test_images_by_source']}")
-    print(table.to_string(index=False))
+    print(f"Candidate coverage (recall ceiling): {coverage['covered']}/{coverage['gt_boxes']} = "
+          f"{coverage['coverage']} | small boxes {coverage['small_covered']}/{coverage['small']} = "
+          f"{coverage['small_coverage']}")
+    print(f"Candidates dropped before Stage 2 (box under 4 px or unreadable image): "
+          f"{dropped} of {n_candidates}")
+    print(table[table["method"].isin([r["method"] for k, r in rows_by_key.items() if k in base])]
+          .to_string(index=False))
+    conf = pd.DataFrame(confusion)
+    print("\nImage-level confusion (rows: method, source):")
+    print(conf[conf["method"].isin(base)].to_string(index=False))
+    if by_time:
+        pivot = (pd.DataFrame(by_time).query("method in @base")
+                 .pivot(index="method", columns="window", values="alarm_rate"))
+        windows = [w for w in dict.fromkeys(r["window"] for r in by_time)]
+        print("\nFIgLib alarm rate by time since ignition (before_ignition = false alarms):")
+        print(pivot[windows].reindex(base).to_string())
+        print("frames per window:", {r["window"]: r["frames"] for r in by_time if r["method"] == base[0]})
+    if len(ablation) > 2:
+        print("\nAblation (delta vs with_conf):")
+        print(ablation[["method", "n_features", "F1", "recall", "false_alarm_rate_pyro_sdis",
+                        "false_alarm_rate_figlib", "delta_F1", "delta_far_pyro"]].to_string(index=False))
     return table
 
 

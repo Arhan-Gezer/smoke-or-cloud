@@ -17,6 +17,46 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
 
 ## Kayıtlar
 
+### 2026-12-21 · Temel hat: 28 özellik, doğrulayıcı ve değerlendirme (#5)
+- **Durum:** `yolo_low` ve `yolo_tuned` satırları, özellik tabloları ve AUC değerleri geçerli.
+  Doğrulayıcı satırları GEÇERSİZ: o günkü eşik kuralı (aday düzeyi F1) iki doğrulayıcının
+  eşiğini de 0.05'e indirdi ve neredeyse hiçbir aday elenmedi. Kural değiştirildi (K20).
+- **Commit:** `963fbff`
+- **Komut:** `python src/dip_features.py`, `python src/train_lgbm.py`,
+  `python src/train_lgbm.py --no-yolo-conf`, `python src/evaluate.py` (Stage 2 ve Evaluation hücreleri)
+- **Ayar:** varsayılan; adaylar 2026-12-21 YOLO koşusundan
+- **Çalıştıran ve ortam:** Arhan, Colab
+- **Sonuç:**
+  ```
+  [lgbm_train] 5870 candidates x 28 features
+  [test] 4793 candidates x 28 features
+  with_conf: "threshold": 0.05, "folds": 5, "oof_roc_auc": 0.7212, "oof_f1": 0.8265, "oof_precision": 0.7074, "oof_recall": 0.9937
+  dip_only:  "threshold": 0.05, "folds": 5, "oof_roc_auc": 0.592, "oof_f1": 0.8223, "oof_precision": 0.7059, "oof_recall": 0.9848
+  with_conf gain: yolo_conf 13385, laplacian_var 2945, glcm_correlation 2130, aspect_ratio 1905, hsv_v_mean 1525
+  dip_only gain:  laplacian_var 2409, glcm_correlation 2396, aspect_ratio 2324, hsv_v_mean 2031, sobel_mag_mean 1734
+
+  TEST: 6389 images | 2049 ground-truth smoke boxes | by source: {'figlib': 3914, 'pyro_sdis': 2475}
+                        method   TP   FP   FN  precision  recall     F1  false_alarm_rate_figlib  negative_images_figlib  false_alarm_rate_pyro_sdis  negative_images_pyro_sdis  detection_rate_unboxed_smoke  unboxed_smoke_images
+         yolo_low (conf>=0.15) 1300 1814  749     0.4175  0.6345 0.5036                   0.3792                    1957                      0.5369                        501                        0.6689                  1957
+       yolo_tuned (conf>=0.32) 1027  776 1022     0.5696  0.5012 0.5332                   0.1589                    1957                      0.3353                        501                        0.4742                  1957
+   verifier_dip_only (p>=0.05) 1300 1813  749     0.4176  0.6345 0.5037                   0.3792                    1957                      0.5369                        501                        0.6684                  1957
+  verifier_with_conf (p>=0.05) 1296 1795  753     0.4193  0.6325 0.5043                   0.3751                    1957                      0.5369                        501                        0.6658                  1957
+  ```
+- **Yorum:**
+  - Zincir uçtan uca çalıştı: bütün adayların özelliği çıktı (hiçbiri 4 pikselden küçük
+    değil), iki doğrulayıcı da 5 katla eğitildi. `yolo_low`'un TP'si (1300) aday kapsamasıyla
+    (1300/2049) aynı; adayların hepsini tutan yöntemde beklenen budur.
+  - Eşik sorunu: `lgbm_train` adaylarının %70.6'sı (4143/5870) gerçek duman. "Hepsini tut"
+    aday düzeyinde F1 = 2·0.706/1.706 = 0.83 verir; `oof_f1` 0.8265 bunu geçemiyor, bu yüzden
+    eşik aralığın en altına düştü. Doğrulayıcı satırları `yolo_low` ile neredeyse aynı.
+    Yeni kural: eşik, `yolo_tuned` gibi kutu düzeyi F1 ile seçilir (K20).
+  - Ayırma gücü zayıf: kat dışı AUC YOLO güveniyle 0.72, olmadan 0.59. Kazançta `yolo_conf`
+    açık ara önde. Mevcut 28 özellik duman ile yanlış alarmı az ayırıyor; yeni özelliklerden
+    (#10–#13) önceki durum budur.
+  - Geçilmesi gereken baz çizgisi `yolo_tuned` (eşik 0.32, `lgbm_train`'de seçildi): F1 0.533.
+    Pyro-SDIS dumansız görsellerin %33.5'inde, FIgLib tutuşma öncesi karelerin %15.9'unda
+    alarm veriyor.
+
 ### 2026-12-21 · YOLO eğitimi ve adaylar (#3, #4)
 - **Durum:** geçerli. Aşama 2 ve değerlendirme bu adaylarla yapılır.
 - **Commit:** `cb668c5`
