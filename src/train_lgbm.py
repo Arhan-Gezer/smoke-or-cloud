@@ -12,6 +12,14 @@ Changes from the first notebook version:
       --ablation       with_conf, dip_only, and drop_G and only_G for every group;
                        the feature table is read once. evaluate.py then writes
                        metrics/ablation_table.csv.
+  * The ablation also picks the main verifier and tunes the cascade (DESIGN.md K22, K23),
+    both on lgbm_train out-of-fold predictions only, and writes models/main_verifier.json:
+      main verifier: among with_conf and drop_G, the best out-of-fold box-level F1
+                     (ties: higher AUC).
+      cascade:       a candidate is kept when YOLO is sure (yolo_conf >= t_conf) or, below
+                     that, when the main verifier says smoke (prob >= t_prob). t_conf and
+                     t_prob maximise box-level F1. t_prob = 1.01 means "verifier rejects all",
+                     i.e. plain YOLO at t_conf, so the search can fall back to the baseline.
 """
 import argparse
 import json
@@ -25,9 +33,12 @@ from sklearn.model_selection import StratifiedGroupKFold
 
 from config import CANDIDATES_DIR, FEATURES_DIR, METRICS_DIR, MODELS_DIR, RANDOM_SEED
 from dip_features import FEATURE_GROUPS, FEATURE_NAMES
-from evaluate import best_box_f1_threshold
+from evaluate import BoxCounter, best_box_f1_threshold, cascade_keep, check_label_files
 
 THRESHOLD_GRID = np.arange(0.01, 1.0, 0.01)
+CASCADE_CONF_GRID = np.arange(0.15, 0.91, 0.01)            # same grid as the yolo_tuned search
+CASCADE_PROB_GRID = np.r_[np.arange(0.0, 1.0, 0.02), 1.01]  # 1.01 = verifier rejects everything
+MAIN_VERIFIER_FILE = "main_verifier.json"
 
 LGBM_PARAMS = {
     "objective": "binary",
@@ -87,7 +98,7 @@ def load_train_gt_boxes():
 
 
 def train_verifier(use_yolo_conf=True, n_splits=5, tag=None, drop_groups=(), only_groups=(),
-                   data=None, train_gt=None, verbose=True):
+                   data=None, train_gt=None, verbose=True, return_oof=False):
     """Train one verifier, pick its threshold on out-of-fold predictions, save model and meta.
 
     Threshold rule: the out-of-fold probability threshold with the best box-level F1 on
@@ -97,6 +108,7 @@ def train_verifier(use_yolo_conf=True, n_splits=5, tag=None, drop_groups=(), onl
 
     data: the labelled training table, if already loaded (the ablation reads it once).
     train_gt: ground-truth boxes in lgbm_train, if already loaded.
+    return_oof: also return the out-of-fold probabilities, as (meta, oof).
     """
     tag = tag or default_tag(use_yolo_conf, drop_groups, only_groups)
     cols = feature_columns(use_yolo_conf, drop_groups, only_groups)   # checks group names first
@@ -151,7 +163,60 @@ def train_verifier(use_yolo_conf=True, n_splits=5, tag=None, drop_groups=(), onl
     if verbose:
         print(json.dumps(meta, indent=2))
         print(importance.head(10).to_string(index=False))
-    return meta
+    return (meta, oof) if return_oof else meta
+
+
+def select_main(metas):
+    """The main verifier: best out-of-fold box F1 among with_conf and drop_<group> (ties: AUC).
+
+    Models without YOLO confidence (dip_only, only_<group>) are analysis rows, not candidates.
+    """
+    pool = [m for m in metas if m["tag"] == "with_conf"
+            or (m["tag"].startswith("drop_") and "yolo_conf" in m["feature_cols"])]
+    if not pool:
+        raise ValueError("no with_conf or drop_<group> model to choose the main verifier from")
+    return max(pool, key=lambda m: (m["oof_box_f1"], m["oof_roc_auc"]))
+
+
+def cascade_search(df, oof, train_gt, conf_grid=None, prob_grid=None):
+    """Best (t_conf, t_prob) for the cascade by box-level F1 on lgbm_train.
+
+    Within an image, kept boxes are matched in YOLO-confidence order (as in evaluate.py).
+    Ties go to the higher t_conf, then the higher t_prob (fewer alarms).
+    """
+    conf_grid = CASCADE_CONF_GRID if conf_grid is None else conf_grid
+    prob_grid = CASCADE_PROB_GRID if prob_grid is None else prob_grid
+    check_label_files(df)
+    conf, prob = df["yolo_conf"].to_numpy(dtype=float), np.asarray(oof, dtype=float)
+    counter = BoxCounter(df, conf, train_gt)
+    best = None
+    for t_conf in conf_grid:
+        for t_prob in prob_grid:
+            t_conf_r, t_prob_r = float(round(t_conf, 2)), float(round(t_prob, 2))
+            counts = counter.counts(cascade_keep(conf, prob, t_conf_r, t_prob_r))
+            key = (counts["F1"], t_conf_r, t_prob_r)
+            if best is None or key > best[0]:
+                best = (key, counts)
+    (_, t_conf, t_prob), counts = best
+    return t_conf, t_prob, counts
+
+
+def write_main_verifier(main, oof, df, train_gt, candidates):
+    """Tune the cascade on the main verifier's out-of-fold probabilities and save the choice."""
+    t_conf, t_prob, counts = cascade_search(df, oof, train_gt)
+    info = {
+        "tag": main["tag"],
+        "rule": "best out-of-fold box-level F1 on lgbm_train among with_conf and drop_<group> (ties: AUC)",
+        "candidates": {m["tag"]: {"oof_box_f1": m["oof_box_f1"], "oof_roc_auc": m["oof_roc_auc"]}
+                       for m in candidates},
+        # copied from the model's meta so evaluate.py can tell a stale file from a fresh one
+        "model_threshold": main["threshold"], "model_oof_box_f1": main["oof_box_f1"],
+        "cascade": {"t_conf": t_conf, "t_prob": t_prob, "rule": "keep if yolo_conf >= t_conf or prob >= t_prob",
+                    "oof_box_precision": counts["precision"], "oof_box_recall": counts["recall"],
+                    "oof_box_f1": counts["F1"]},
+    }
+    (MODELS_DIR / MAIN_VERIFIER_FILE).write_text(json.dumps(info, indent=2))
+    return info
 
 
 def ablation_specs(groups=None):
@@ -167,11 +232,23 @@ def run_ablation(n_splits=5):
     df, train_gt = load_training_table(), load_train_gt_boxes()
     print(f"Ablation: {len(FEATURE_GROUPS)} feature groups "
           f"({', '.join(f'{g} {len(n)}' for g, n in FEATURE_GROUPS.items())}), {len(df)} labelled candidates")
-    metas = [train_verifier(n_splits=n_splits, data=df, train_gt=train_gt, verbose=False, **spec)
-             for spec in ablation_specs()]
-    summary = pd.DataFrame(metas)[["tag", "n_features", "folds", "threshold", "oof_roc_auc", "oof_box_f1",
-                                   "oof_box_precision", "oof_box_recall"]]
+    metas, oofs = [], {}
+    for spec in ablation_specs():
+        meta, oof = train_verifier(n_splits=n_splits, data=df, train_gt=train_gt, verbose=False,
+                                   return_oof=True, **spec)
+        metas.append(meta)
+        oofs[meta["tag"]] = oof
+    summary = pd.DataFrame(metas)[["tag", "n_features", "folds", "threshold", "oof_roc_auc", "yolo_conf_auc",
+                                   "oof_box_f1", "oof_box_precision", "oof_box_recall"]]
     print(summary.to_string(index=False))
+
+    main = select_main(metas)
+    pool = [m for m in metas if m["tag"] == "with_conf" or m["tag"].startswith("drop_")]
+    info = write_main_verifier(main, oofs[main["tag"]], df, train_gt, pool)
+    c = info["cascade"]
+    print(f"\nMain verifier: {main['tag']} (out-of-fold box F1 {main['oof_box_f1']}, AUC {main['oof_roc_auc']})")
+    print(f"Cascade: keep if yolo_conf >= {c['t_conf']} or prob >= {c['t_prob']} | out-of-fold box "
+          f"P {c['oof_box_precision']} R {c['oof_box_recall']} F1 {c['oof_box_f1']}")
     return metas
 
 

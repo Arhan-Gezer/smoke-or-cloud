@@ -241,6 +241,8 @@ def test_ablation_trains_every_group(tmp_path, monkeypatch, capsys):
     point_dirs(tmp_path, monkeypatch, train_lgbm, evaluate)
     evaluate._gt_boxes_cached.cache_clear()
     write_training_set(tmp_path, np.random.default_rng(1))
+    monkeypatch.setattr(train_lgbm, "CASCADE_CONF_GRID", np.arange(0.15, 0.91, 0.15))
+    monkeypatch.setattr(train_lgbm, "CASCADE_PROB_GRID", np.r_[np.arange(0.0, 1.0, 0.2), 1.01])
     metas = train_lgbm.run_ablation(n_splits=3)
     tags = [m["tag"] for m in metas]
     expected = ["with_conf", "dip_only"] + [t for g in FEATURE_GROUPS for t in (f"drop_{g}", f"only_{g}")]
@@ -312,14 +314,28 @@ def test_run_evaluation_end_to_end(tmp_path, monkeypatch, capsys):
     (tmp_path / "candidates/lgbm_train_meta.json").write_text(json.dumps({"gt_boxes": 60}))
     monkeypatch.setattr(evaluate, "load_manifest", lambda split: pd.DataFrame(test_images))
 
+    metas = []
     for spec in ({"use_yolo_conf": True}, {"use_yolo_conf": False}, {"drop_groups": ("color",)},
                  {"use_yolo_conf": False, "only_groups": ("geometry",)}):
-        train_lgbm.train_verifier(n_splits=3, verbose=False, **spec)
+        meta, oof = train_lgbm.train_verifier(n_splits=3, verbose=False, return_oof=True, **spec)
+        metas.append((meta, oof))
+    train_table = train_lgbm.load_training_table()
+    (main_meta, main_oof) = metas[0]
+    monkeypatch.setattr(train_lgbm, "CASCADE_CONF_GRID", np.arange(0.15, 0.91, 0.05))
+    monkeypatch.setattr(train_lgbm, "CASCADE_PROB_GRID", np.r_[np.arange(0.0, 1.0, 0.1), 1.01])
+    main = train_lgbm.write_main_verifier(main_meta, main_oof, train_table, 60, [main_meta])
     table = evaluate.run_evaluation()
     out = capsys.readouterr().out
     metrics = tmp_path / "metrics"
 
-    assert len(table) == 6                                     # yolo_low, yolo_tuned + 4 verifiers
+    assert len(table) == 8                     # yolo_low, yolo_tuned, 4 verifiers, verifier_main, cascade
+    preds = pd.read_csv(metrics / "test_predictions.csv")
+    c = main["cascade"]
+    kept = preds[evaluate.cascade_keep(preds["yolo_conf"], preds["prob_with_conf"], c["t_conf"], c["t_prob"])]
+    expected = evaluate.detection_counts(kept.assign(score=kept["yolo_conf"]), 12)
+    row = table[table["method"].str.startswith("cascade")].iloc[0]
+    assert (row["TP"], row["FP"]) == (expected["TP"], expected["FP"])
+    assert table["method"].str.startswith("verifier_main = with_conf").any()
     conf = pd.read_csv(metrics / "image_confusion.csv")
     for _, part in conf.groupby("method"):
         rows = part.set_index("source")
@@ -346,5 +362,81 @@ def test_run_evaluation_end_to_end(tmp_path, monkeypatch, capsys):
         import matplotlib  # noqa: F401
     except ImportError:
         return
-    for key in ("yolo_tuned", "verifier_with_conf"):
+    for key in ("yolo_tuned", "verifier_main", "cascade"):
         assert (tmp_path / f"figures/confusion_{key}.png").stat().st_size > 10_000
+
+
+# --- K22, K23: main verifier and cascade ---------------------------------------------------------
+
+def test_select_main_uses_only_models_with_yolo_conf():
+    def m(tag, f1, auc, conf=True):
+        return {"tag": tag, "oof_box_f1": f1, "oof_roc_auc": auc,
+                "feature_cols": (["yolo_conf"] if conf else []) + ["x"]}
+    metas = [m("with_conf", 0.73, 0.72), m("dip_only", 0.90, 0.95, conf=False), m("only_edges", 0.95, 0.9, conf=False),
+             m("drop_geometry", 0.74, 0.77), m("drop_color", 0.74, 0.74), m("drop_sky_dip_only", 0.99, 0.99, conf=False)]
+    assert train_lgbm.select_main(metas)["tag"] == "drop_geometry"     # F1 tie broken by AUC
+
+
+def test_cascade_keep_rule():
+    keep = evaluate.cascade_keep([0.9, 0.5, 0.2, 0.2], [0.0, 0.1, 0.8, 0.3], t_conf=0.6, t_prob=0.5)
+    assert keep.tolist() == [True, False, True, False]
+    assert not evaluate.cascade_keep([0.5], [1.0], t_conf=0.6, t_prob=1.01)[0]   # 1.01 rejects everything
+
+
+def cascade_table(tmp_path, monkeypatch, prob_on_smoke):
+    """Two smoke images (one box each). Image A: smoke box at conf 0.8. Image B: smoke box at conf 0.3,
+    plus a cloud box at conf 0.5 on a smoke-free image C."""
+    monkeypatch.setattr(evaluate, "DATA_DIR", tmp_path)
+    evaluate._gt_boxes_cached.cache_clear()
+    rows = []
+    for name in ("A", "B"):
+        (tmp_path / f"{name}.txt").write_text("0 0.25 0.25 0.2 0.2\n")
+    base = {"img_w": 800, "img_h": 800}
+    rows.append({**base, "rel_path": "A", "label_rel_path": "A.txt", "has_boxes": True, "has_smoke": True,
+                 "x1": 122, "y1": 118, "x2": 282, "y2": 281, "yolo_conf": 0.8, "target": 1})
+    rows.append({**base, "rel_path": "B", "label_rel_path": "B.txt", "has_boxes": True, "has_smoke": True,
+                 "x1": 122, "y1": 118, "x2": 282, "y2": 281, "yolo_conf": 0.3, "target": 1})
+    rows.append({**base, "rel_path": "C", "label_rel_path": "", "has_boxes": False, "has_smoke": False,
+                 "x1": 10, "y1": 10, "x2": 90, "y2": 90, "yolo_conf": 0.5, "target": 0})
+    return pd.DataFrame(rows), np.array([0.9, prob_on_smoke, 0.05])
+
+
+def test_cascade_search_uses_the_verifier_when_it_helps(tmp_path, monkeypatch):
+    df, oof = cascade_table(tmp_path, monkeypatch, prob_on_smoke=0.9)
+    t_conf, t_prob, counts = train_lgbm.cascade_search(df, oof, train_gt=2)
+    # plain YOLO cannot take B without the cloud on C; the verifier can
+    assert (counts["TP"], counts["FP"], counts["FN"]) == (2, 0, 0)
+    assert t_conf > 0.5 and t_prob <= 0.9
+
+
+def test_cascade_search_falls_back_to_yolo_when_the_verifier_is_useless(tmp_path, monkeypatch):
+    df, oof = cascade_table(tmp_path, monkeypatch, prob_on_smoke=0.01)   # verifier misses B entirely
+    t_conf, t_prob, counts = train_lgbm.cascade_search(df, oof, train_gt=2)
+    yolo_t = evaluate.best_box_f1_threshold(df, df["yolo_conf"], 2, np.arange(0.15, 0.91, 0.01))[1]
+    assert counts["F1"] >= yolo_t["F1"]                                   # never worse than tuned YOLO here
+
+
+def test_stale_main_verifier_is_ignored(tmp_path, monkeypatch, capsys):
+    import json
+    monkeypatch.setattr(evaluate, "MODELS_DIR", tmp_path)
+    (tmp_path / "main_verifier.json").write_text(json.dumps(
+        {"tag": "with_conf", "model_threshold": 0.11, "model_oof_box_f1": 0.73, "cascade": {}}))
+    assert evaluate.load_main_verifier({"with_conf": {"threshold": 0.11, "oof_box_f1": 0.73}}) is not None
+    assert evaluate.load_main_verifier({"with_conf": {"threshold": 0.20, "oof_box_f1": 0.73}}) is None
+    assert evaluate.load_main_verifier({}) is None
+    assert "stale" in capsys.readouterr().out
+
+
+def test_ablation_writes_the_main_verifier(tmp_path, monkeypatch):
+    import json
+    point_dirs(tmp_path, monkeypatch, train_lgbm, evaluate)
+    evaluate._gt_boxes_cached.cache_clear()
+    write_training_set(tmp_path, np.random.default_rng(5))
+    monkeypatch.setattr(train_lgbm, "CASCADE_CONF_GRID", np.arange(0.15, 0.91, 0.15))
+    monkeypatch.setattr(train_lgbm, "CASCADE_PROB_GRID", np.r_[np.arange(0.0, 1.0, 0.2), 1.01])
+    metas = train_lgbm.run_ablation(n_splits=3)
+    info = json.loads((tmp_path / "models/main_verifier.json").read_text())
+    pool = [m for m in metas if m["tag"] == "with_conf" or m["tag"].startswith("drop_")]
+    assert info["tag"] == max(pool, key=lambda m: (m["oof_box_f1"], m["oof_roc_auc"]))["tag"]
+    assert set(info["candidates"]) == {m["tag"] for m in pool}
+    assert {"t_conf", "t_prob", "oof_box_f1"} <= set(info["cascade"])
