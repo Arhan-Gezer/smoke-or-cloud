@@ -27,7 +27,10 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 | Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below); threshold chosen by box-level F1 like the YOLO baseline (21.12.2026) |
 | Extra feature groups (`src/features/`) | skeleton in place; sky, horizon, transmission, histogram features are GitHub issues #10–#13 |
 | Evaluation against a tuned YOLO baseline | rewritten; image-level confusion per source, FIgLib by minutes after ignition, ablation table (#18, #19) |
-| CLAHE pre-processing, PR curves, feature importance, figures, demo | planned, GitHub issues #14, #20–#23, #30 |
+| Main verifier and cascade | `--ablation` picks the main verifier by out-of-fold box F1 and tunes the cascade "keep if YOLO is sure or the verifier says smoke" (DESIGN.md K22, K23) |
+| Figures: predictions side by side, DIP step panels | done (`src/visualize.py`, #22); CLAHE helper only (#14) |
+| Live demo window | done (`src/demo.py`, #30); runs offline on a laptop with the files in `outputs/models/` |
+| PR curves, feature importance, failure cases | planned, GitHub issues #20, #21, #23 |
 | Report figures | next step |
 
 ## Repository layout
@@ -40,8 +43,11 @@ src/                  pipeline code (run with plain python, no notebook needed)
   dip_features.py     Stage 2a: classical features per candidate (28 features + modules below)
   features/           extra feature groups, one file per group; picked up automatically
     common.py         shared helpers (dark channel, ring around a box, per-image cache)
-  train_lgbm.py       Stage 2b: LightGBM verifier (grouped cross-validation)
+  train_lgbm.py       Stage 2b: LightGBM verifier (grouped cross-validation), main verifier, cascade
   evaluate.py         test-set comparison, PR sweep
+  preprocess.py       CLAHE
+  visualize.py        report figures; predict_image() runs the whole pipeline on one image
+  demo.py             live demo window (tkinter): pick a photo, see each candidate's decision
 scripts/
   download_pyro_sdis.py
   download_figlib.py
@@ -115,8 +121,16 @@ python src/yolo_detector.py --train           # Stage 1
 python src/dip_features.py                    # Stage 2a
 python src/train_lgbm.py                      # Stage 2b, with yolo_conf
 python src/train_lgbm.py --no-yolo-conf       # Stage 2b, classical features only
-python src/train_lgbm.py --ablation           # optional: drop / keep each feature group
+python src/train_lgbm.py --ablation           # every feature group in / out, then the main verifier and cascade
 python src/evaluate.py
+python src/visualize.py --predictions 12 --dip-panel-auto 4   # figures/predictions, figures/dip_panel
+```
+
+Live demo on a laptop (no internet needed once the models are copied into `outputs/models/`):
+
+```bash
+python src/demo.py --check      # lists missing model files
+python src/demo.py              # photos from outputs/demo/; arrows: next/previous, space: YOLO alone
 ```
 
 ## Tests

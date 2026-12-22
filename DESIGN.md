@@ -240,8 +240,18 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
   precision/recall/F1.
 - `--no-yolo-conf`: `yolo_conf` sütunu olmadan eğitir (etiket `dip_only`).
 - `--drop-group G`, `--only-group G`, `--ablation`: ablasyon (#19, bölüm 6.7).
+- **Ana doğrulayıcı** (K22): `--ablation` sonunda `with_conf` ve `drop_<grup>` modelleri
+  arasından kat dışı kutu düzeyi F1'i en yüksek olan seçilir (eşitlikte AUC). Yalnızca
+  `yolo_conf` içeren modeller adaydır; seçim `lgbm_train`'de yapılır, test'e bakılmaz.
+- **Kademeli karar** (K23): ana doğrulayıcının üstüne "`yolo_conf ≥ t_conf` ya da
+  `p ≥ t_prob` ise tut" kuralı. YOLO'nun emin olduğu kutu doğrulayıcıya sorulmadan geçer;
+  doğrulayıcı yalnızca düşük güvenli adayları kurtarır. İki eşik aynı kat dışı olasılıklarla,
+  kutu düzeyi F1'e göre birlikte aranır (`t_conf` 0.15–0.90, `t_prob` 0.00–0.98 ve "hiçbirini
+  kurtarma" = 1.01). `t_prob = 1.01` çıkarsa doğrulayıcı hiçbir şey katmıyor demektir ve kural
+  ayarlı YOLO'ya döner. Tutulan kutular eşleştirmede `yolo_conf` sırasıyla dizilir.
 - Çıktı: `models/lgbm_{tag}.pkl`, `models/lgbm_{tag}_meta.json`,
-  `metrics/feature_importance_{tag}.csv`.
+  `metrics/feature_importance_{tag}.csv`; `--ablation` ile ayrıca `models/main_verifier.json`
+  (ana modelin etiketi, iki eşik ve kat dışı P/R/F1).
 
 ### 5.4 Değerlendirme: `src/evaluate.py` (var)
 
@@ -254,8 +264,12 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
   tutulan karelerin oranı.
 - **Görüntü düzeyi karışıklık matrisi** (#18): her yöntem için Pyro-SDIS, FIgLib ve toplam;
   TP/FN/FP/TN ve görüntü düzeyi P/R/F1. Bir dumanlı görselde herhangi bir kutu tutulduysa
-  tespit sayılır; bu yüzden kutu düzeyinden cömerttir. `yolo_tuned` ve
-  `verifier_with_conf` için figür.
+  tespit sayılır; bu yüzden kutu düzeyinden cömerttir. `yolo_tuned`, `verifier_main` ve
+  `cascade` için figür.
+- **Ana doğrulayıcı ve kademeli karar** (K22, K23): `main_verifier.json` varsa tabloya iki
+  satır eklenir: `verifier_main` (ana model, kendi eşiğiyle) ve `cascade`. Dosyadaki eşik ya
+  da F1 modelin meta dosyasıyla uyuşmuyorsa (model sonradan yeniden eğitilmiş) iki satır da
+  atlanır ve konsola yazılır. `cascade` eşik taramasına girmez; iki eşiği zaten sabittir.
 - **FIgLib'de zamana göre alarm oranı** (#18, K21): tutuşmadan önceki kareler (hepsi yanlış
   alarm) ve tutuşmadan sonra (0, 5], (5, 10], (10, 20], (20, 40] dakikalık dilimler.
 - **Aday kapsaması**: test kutularının adaylarda yakalanan payı (recall tavanı) ve Aşama 2'ye
@@ -265,7 +279,7 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
   dokunulmaz.
 - Çıktı: `metrics/comparison_table.csv`, `pr_sweep.csv`, `image_confusion.csv`,
   `figlib_detection_by_time.csv`, `ablation_table.csv`, `test_predictions.csv`,
-  `evaluation_report.json`; `figures/confusion_<yöntem>.png`. `models/` altındaki bütün
+  `evaluation_report.json` (`main_verifier` alanıyla); `figures/confusion_<yöntem>.png`. `models/` altındaki bütün
   `lgbm_*_meta.json` doğrulayıcıları kendiliğinden tabloya girer. Konsola temel dört yöntem
   ve ablasyon özeti yazılır; ablasyon modellerinin bütün satırları CSV'lerdedir.
 
@@ -433,6 +447,9 @@ kadar farklı?
   her doğrulayıcıyı kendi varyantının test özellikleriyle çalıştırır.
 - Önce/sonra figürü (rapor 6.2 "before/after DIP" istiyor).
 
+Durum (22.12.2026): `apply_clahe` yazıldı (L kanalı, `clipLimit 2.0`, 8×8 karo) ve DIP
+panelinde (#22) kullanılıyor. `--clahe` özellik varyantı yapılmadı.
+
 ### 6.7 Deneyler ve figürler (#18–#23)
 
 | # | İş | Tasarım |
@@ -441,7 +458,7 @@ kadar farklı?
 | 19 | Ablasyon (kod var) | `train_lgbm.py --ablation`: `with_conf`, `dip_only` ve her grup için `drop_<grup>` (YOLO güveni + o grup hariç her şey) ile `only_<grup>` (yalnız o grup, YOLO güveni yok). Tek tek: `--drop-group`, `--only-group`. Özellikler bir kez hesaplanır, yalnızca LightGBM yeniden eğitilir. `evaluate.py` `metrics/ablation_table.csv`'yi yazar: F1, recall, iki kaynakta yanlış alarm oranı ve `with_conf`'a göre fark. CLAHE açık/kapalı karşılaştırması #14'ün işidir |
 | 20 | PR eğrisi ve çalışma noktası | `yolo` ile doğrulayıcı tek grafikte. Sunumun ana sayısı: sabit recall'da (ör. 0.90) yanlış alarm oranı farkı |
 | 21 | Özellik önemi ve SHAP | Gain önemi (ilk 15). SHAP: `model.predict(X, pred_contrib=True)`; ek kütüphane gerekmez |
-| 22 | Görselleştirme | `src/visualize.py`: DIP adımları paneli (orijinal → HSV/LAB → Sobel → dark channel/iletim → gökyüzü maskesi ve ufuk → CLAHE); tahmin görselleri (kabul yeşil, ret kırmızı, kaçırılan gerçek kutu sarı); aynı sahnede YOLO ile YOLO+doğrulayıcı yan yana |
+| 22 | Görselleştirme (kod var) | `src/visualize.py`. `--predictions N`: test'ten N sahne; solda ayarlı YOLO (mavi), sağda YOLO + doğrulayıcı (kabul yeşil, ret kırmızı), gerçek kutu sarı. Sahneler dört kümeden seçilir: elenen yanlış alarm, kabul edilen duman, elenen duman, geçen yanlış alarm. `--dip-panel-auto N` ya da `--dip-panel <yol> --box x1 y1 x2 y2`: bir adayın DIP adımları (girdi, kırpıntı, HSV doygunluk, Sobel, dark channel, CLAHE; `haze.py`, `sky.py`, `horizon.py` varsa iletim haritası ile gökyüzü maskesi ve ufuk). Doğrulayıcı `main_verifier.json`'daki ana model ve kademeli karardır; dosya yoksa `with_conf`. `predict_image` tek görselde bütün akışı çalıştırır, demo (#30) bunu kullanır |
 | 23 | Hata vakaları | En kötü 12 yanlış alarm ve 12 kaçırılan duman; kategoriler (alçak bulut, sis/pus, toz, güneş parlaması, uzak/küçük duman, gece) ve sayıları |
 
 Figürler `outputs/figures/` altına, tek komutla yeniden üretilebilir biçimde yazılır.
@@ -469,8 +486,18 @@ Figürler `outputs/figures/` altına, tek komutla yeniden üretilebilir biçimde
 Sunumda seçilmiş 3–4 sahnede sistem canlı çalıştırılır: YOLO'nun adayları ve doğrulayıcının
 her aday için kabul/ret kararı gösterilir. Aynı sahnelerin hazır görselleri (ya da kısa bir
 video) yedek olarak slaytlarda durur; demo sunum anında takılırsa ya da yetişmezse sunum
-yedekle devam eder. Demo, sunum bilgisayarında internetsiz çalışan bir komut satırı
-scriptidir (K19).
+yedekle devam eder. Demo, sunum bilgisayarında internetsiz çalışan bir pencere
+uygulamasıdır (K19): kullanıcı bir fotoğraf seçer, uygulama adayları ve her birinin
+"duman / yanlış alarm" kararını olasılığıyla gösterir. Karar `visualize.predict_image`
+ile verilir, yani rapordaki figürlerle aynı koddur.
+
+Durum (22.12.2026): kod var (`src/demo.py`, `tests/test_demo.py`). Sunum bilgisayarında
+gerekenler: Python, `pip install -r requirements.txt` (YOLO CPU'da da çalışır), Drive'dan
+`outputs/models/` (`yolo_best.pt`, `main_verifier.json`, ana modelin `lgbm_*.pkl` ve
+`_meta.json` dosyaları), isteğe bağlı `outputs/metrics/evaluation_report.json` ("YOLO alone"
+görünümü için ayarlı eşik) ve `outputs/demo/` altına sahneler. `python src/demo.py --check`
+eksik dosyaları listeler. Kullanım: ok tuşları sahneler arasında gezer, boşluk tuşu "YOLO alone"
+ile "YOLO + verifier" arasında geçer, `o` ya da düğme ile başka bir fotoğraf açılır.
 
 ## 7. Rapor ve sunum planı
 
@@ -574,14 +601,17 @@ Bu kararlar ekipçe konuşulmadan değiştirilmez.
 | K16 | Piksellere gömülü kırmızı çerçeveli görseller olduğu gibi kalır | 26 Pyro-SDIS görselinde var; hepsi YOLO tarafının dumansız görselleri ve K3 yüzünden hiçbir aşama okumuyor. `YOLO_INCLUDE_NEGATIVES` açılırsa önce bunlar çıkarılmalı |
 | K17 | Rapor ve slaytlar İngilizce (21.12.2026) | Şartname İngilizce ve rapor başlıklarını İngilizce veriyor |
 | K18 | Teslim zip'indeki `src/` klasörüne repo'nun git'te izlenen bütün dosyaları konur (`git archive`); veri, çıktılar ve model ağırlıkları girmez (21.12.2026) | Şartname "bütün kaynak kod `src/` içinde" diyor; kod `scripts/`, `splits/` ve `tests/` olmadan çalıştırılamaz ve tekrarlanamaz (#34) |
-| K19 | Canlı demo, sunum bilgisayarında internetsiz çalışan bir komut satırı scriptidir: `src/demo.py` (21.12.2026) | Sunum anında Colab oturumu ya da internet koparsa demo durur; yerel script bu riski taşımaz. Model dosyaları ve örnek sahneler sunumdan önce bilgisayara indirilir (#30) |
+| K19 | Canlı demo, sunum bilgisayarında internetsiz çalışan bir pencere uygulamasıdır: `src/demo.py`, tkinter (21.12.2026; 22.12.2026'da komut satırından pencereye çevrildi) | Sunum anında Colab oturumu ya da internet koparsa demo durur; yerel uygulama bu riski taşımaz. tkinter Python ile gelir, yeni bağımlılık gerekmez. Model dosyaları ve örnek sahneler sunumdan önce bilgisayara indirilir (#30) |
 | K20 | Doğrulayıcının eşiği `yolo_tuned` ile aynı kuralla seçilir: `lgbm_train`'de kutu düzeyi F1, kat dışı olasılıklarla (21.12.2026) | Önceki kural aday düzeyi F1'di. Adayların yaklaşık %70'i gerçek duman olduğu için "hepsini tut" tek başına F1 0.83 veriyordu; 21.12 koşusunda iki doğrulayıcının eşiği de aralığın en altına (0.05) düştü ve neredeyse hiçbir aday elenmedi. Aynı dumana düşen ikinci kutu aday düzeyinde "gerçek duman", kutu düzeyinde yanlış pozitiftir. İki yöntem aynı ölçüyle, yalnızca eğitim verisinde ayarlanır; test'e bakılmaz |
 | K21 | FIgLib'de tespit, tutuşmadan sonraki dakikaya göre dilimlenerek de raporlanır (21.12.2026, A6) | İlk dakikalarda duman çoğu karede görünmüyor; tek bir oran yanıltıcı olur. Tutuşma öncesi karelerin alarm oranı aynı tabloda yanlış alarm referansıdır |
+| K22 | Ana doğrulayıcı elle seçilmez: `--ablation`'daki `with_conf` ve `drop_<grup>` modellerinden kat dışı kutu düzeyi F1'i en yüksek olan (22.12.2026) | 21.12 ablasyonunda `drop_geometry` hem AUC'de hem F1'de `with_conf`'u geçti. Seçimi test sonucuna bakarak yapmak test'i ayar verisine çevirir; kural yalnızca `lgbm_train`'i kullanır ve rapordaki bütün modellere aynı uygulanır |
+| K23 | Raporun ana yöntemi kademeli karardır: `yolo_conf ≥ t_conf` ya da `p ≥ t_prob` ise tut (22.12.2026) | 21.12 koşusunda doğrulayıcının AUC'si (0.72) YOLO güveninin tek başına AUC'sinin (0.76) altında kaldı; adayları baştan sıralamak YOLO'nun bildiğini bozuyor. Kademeli kural YOLO'nun emin kararlarına dokunmaz, doğrulayıcıyı yalnızca düşük güvenli adaylarda kullanır. Doğrulayıcı hiçbir şey katmıyorsa kural ayarlı YOLO'ya iner, yani ondan kötü olamaz (`lgbm_train`'de). İkinci aşamanın düşük güvenli tespitleri yeniden değerlendirmesi literatürde de kullanılan bir yapıdır (#16) |
 
 ## 10. Açık kararlar
 
 Karar verilene kadar "varsayılan" geçerlidir. Ajanlar bu maddelerde kendi başına seçim
 yapmaz. A1–A3 20.12.2026'da (K14–K16), A7 ve A6 21.12.2026'da (K19, K21) karara bağlandı.
+Ana doğrulayıcı ve kademeli karar 22.12.2026'da eklendi (K22, K23).
 
 | # | Konu | Seçenekler | Varsayılan |
 |---|---|---|---|

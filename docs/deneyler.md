@@ -17,6 +17,56 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
 
 ## Kayıtlar
 
+### 2026-12-21 · Doğrulayıcı, düzeltilmiş eşik kuralı ve ablasyon (#5, #19)
+- **Durum:** geçerli. Bu koşunun Evaluation çıktısı kaydedilmedi; test sayıları bir sonraki
+  koşudan alınır.
+- **Commit:** `88f81c2`
+- **Komut:** `python src/dip_features.py`, `python src/train_lgbm.py`,
+  `python src/train_lgbm.py --no-yolo-conf`, `python src/train_lgbm.py --ablation`
+- **Ayar:** varsayılan; adaylar 2026-12-21 YOLO koşusundan
+- **Çalıştıran ve ortam:** Arhan, Colab
+- **Sonuç:** (meta dosyalarından seçilmiş satırlar ve ablasyon tablosu olduğu gibi)
+  ```
+  [lgbm_train] 5870 candidates x 28 features
+  [test] 4793 candidates x 28 features
+  with_conf: "n_features": 29, "threshold": 0.11, "oof_roc_auc": 0.7212, "yolo_conf_auc": 0.7553,
+             "oof_box_precision": 0.6935, "oof_box_recall": 0.7767, "oof_box_f1": 0.7327
+  dip_only:  "n_features": 28, "threshold": 0.01, "oof_roc_auc": 0.592, "yolo_conf_auc": 0.7553,
+             "oof_box_precision": 0.6739, "oof_box_recall": 0.7985, "oof_box_f1": 0.731
+  with_conf gain: yolo_conf 13385, laplacian_var 2945, glcm_correlation 2130, aspect_ratio 1905, hsv_v_mean 1525
+
+  Ablation: 6 feature groups (color 11, haze 2, edges 5, texture 6, geometry 3, context 1), 5870 labelled candidates
+            tag  n_features  folds  threshold  oof_roc_auc  oof_box_f1  oof_box_precision  oof_box_recall
+      with_conf          29      5       0.11       0.7212      0.7327             0.6935          0.7767
+       dip_only          28      5       0.01       0.5920      0.7310             0.6739          0.7985
+     drop_color          18      5       0.15       0.7379      0.7331             0.7056          0.7628
+     only_color          11      5       0.04       0.5726      0.7313             0.6773          0.7947
+      drop_haze          27      5       0.12       0.7301      0.7329             0.6984          0.7709
+      only_haze           2      5       0.07       0.5714      0.7310             0.6745          0.7977
+     drop_edges          24      5       0.02       0.7101      0.7310             0.6739          0.7985
+     only_edges           5      5       0.08       0.6232      0.7312             0.6754          0.7971
+   drop_texture          23      5       0.07       0.7100      0.7315             0.6817          0.7893
+   only_texture           6      5       0.19       0.6112      0.7312             0.6858          0.7830
+  drop_geometry          26      5       0.21       0.7717      0.7405             0.7444          0.7366
+  only_geometry           3      5       0.02       0.5339      0.7310             0.6739          0.7985
+   drop_context          28      5       0.09       0.7259      0.7336             0.6890          0.7844
+   only_context           1      5       0.22       0.5720      0.7320             0.6790          0.7941
+  ```
+- **Yorum:**
+  - Kutu düzeyi kuralla (K20) `with_conf`'un eşiği 0.11'e çıktı ve aday eliyor. `dip_only`
+    hâlâ hepsini tutuyor: P 0.6739 / R 0.7985 bütün adayları tutmanın değeri (`drop_edges` ve
+    `only_geometry` satırları da aynı).
+  - Doğrulayıcının AUC'si (0.7212) YOLO güveninin tek başına AUC'sinin (0.7553) altında:
+    28 özelliği eklemek adayların sıralamasını YOLO'nunkinden kötüleştiriyor. Kademeli karar
+    (K23) bu yüzden eklendi.
+  - Kenar ve doku grupları çıkınca AUC düşüyor (0.7101, 0.7100): işe yarayan gruplar bunlar.
+    Renk, pus ve bağlam çıkınca AUC biraz yükseliyor (0.7379, 0.7301, 0.7259).
+  - Geometri (`norm_yc`, `aspect_ratio`, `rel_area`) çıkınca en iyi sonuç geliyor: AUC 0.7717,
+    kutu F1 0.7405. Hipotez: bu üç özellik kulelerin kamera kadrajını ezberliyor, grup bazlı
+    CV'de başka kuleye taşınmıyor. Sınanmadı.
+  - Farklar küçük (kutu F1 0.7310–0.7405), 5 kat ve tek tohum; anlamlılık sınanmadı.
+    Ana doğrulayıcı bu tablodan kuralla seçilir (K22).
+
 ### 2026-12-21 · Temel hat: 28 özellik, doğrulayıcı ve değerlendirme (#5)
 - **Durum:** `yolo_low` ve `yolo_tuned` satırları, özellik tabloları ve AUC değerleri geçerli.
   Doğrulayıcı satırları GEÇERSİZ: o günkü eşik kuralı (aday düzeyi F1) iki doğrulayıcının

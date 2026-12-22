@@ -43,8 +43,8 @@ from yolo_detector import load_manifest
 
 SOURCE_ORDER = ("pyro_sdis", "figlib")
 SOURCE_LABELS = {"pyro_sdis": "Pyro-SDIS", "figlib": "FIgLib", "all": "All test images"}
-CONFUSION_FIGURE_METHODS = ("yolo_tuned", "verifier_with_conf")
-BASE_METHODS = ("yolo_low", "yolo_tuned", "verifier_with_conf", "verifier_dip_only")
+CONFUSION_FIGURE_METHODS = ("yolo_tuned", "verifier_main", "cascade")
+MAIN_VERIFIER_FILE = "main_verifier.json"
 # FIgLib windows after ignition, in minutes, closed on the right: (0, 5], (5, 10], ...
 FIGLIB_WINDOWS_MIN = (0, 5, 10, 20, 40)
 FIGLIB_OFFSET = re.compile(r"_([mp])(\d+)\.[A-Za-z]+$")   # _m00120 = 120 s before, _p00120 = after
@@ -120,6 +120,67 @@ def detection_counts(kept, total_gt):
     fn = max(0, int(total_gt) - tp)
     precision, recall, f1 = prf(tp, fp, fn)
     return {"TP": tp, "FP": fp, "FN": fn, "precision": precision, "recall": recall, "F1": f1}
+
+
+class BoxCounter:
+    """detection_counts() for many subsets of one table, without redoing the matching work.
+
+    Boxes of an image are taken in descending `order` (ties: table order), as detection_counts
+    does with its `score` column. Images with one ground-truth box need no greedy loop: the
+    image gives a TP exactly when some kept box overlaps the box enough. Threshold searches
+    call counts() thousands of times, so this is what keeps them fast.
+    """
+
+    def __init__(self, table, order, total_gt):
+        t = table.reset_index(drop=True).assign(_order=np.asarray(order, dtype=float), _row=np.arange(len(table)))
+        t = t.sort_values(["rel_path", "_order"], ascending=[True, False], kind="mergesort")
+        self.perm = t["_row"].to_numpy()
+        self.total_gt = int(total_gt)
+        n = len(t)
+        self.labelled = np.zeros(n, dtype=bool)
+        self.single_hit = np.zeros(n, dtype=bool)
+        self.image = np.full(n, -1)
+        self.multi = []
+        if n == 0:
+            return
+        paths = t["rel_path"].to_numpy()
+        boxes = t[["x1", "y1", "x2", "y2"]].to_numpy(dtype=float)
+        has_boxes = t["has_boxes"].astype(bool).to_numpy()
+        has_smoke = t["has_smoke"].astype(bool).to_numpy()
+        labels, widths, heights = t["label_rel_path"].to_numpy(), t["img_w"].to_numpy(), t["img_h"].to_numpy()
+        starts = np.flatnonzero(np.r_[True, paths[1:] != paths[:-1]])
+        for i, (start, end) in enumerate(zip(starts, np.r_[starts[1:], n])):
+            if has_boxes[start]:
+                gt = gt_boxes(labels[start], widths[start], heights[start])
+            elif not has_smoke[start]:
+                gt = []
+            else:
+                continue
+            self.labelled[start:end] = True
+            self.image[start:end] = i
+            if len(gt) == 1:
+                iou = iou_matrix(boxes[start:end], np.asarray(gt, dtype=float))[:, 0]
+                self.single_hit[start:end] = (iou > 0) & (iou >= IOU_MATCH_THRESHOLD)
+            elif len(gt) > 1:
+                self.multi.append((start, end, iou_matrix(boxes[start:end], np.asarray(gt, dtype=float))))
+
+    def counts(self, keep):
+        """Counts for the boxes where keep (aligned with the original table rows) is True."""
+        kept = np.asarray(keep, dtype=bool)[self.perm]
+        kept_labelled = kept & self.labelled
+        tp = int(np.unique(self.image[kept & self.single_hit]).size)
+        for start, end, ious in self.multi:
+            matched = np.zeros(ious.shape[1], dtype=bool)
+            for row in ious[kept[start:end]]:
+                free = np.where(matched, -1.0, row)
+                best = int(np.argmax(free))
+                if free[best] > 0 and free[best] >= IOU_MATCH_THRESHOLD:
+                    tp += 1
+                    matched[best] = True
+        fp = int(kept_labelled.sum()) - tp
+        fn = max(0, self.total_gt - tp)
+        precision, recall, f1 = prf(tp, fp, fn)
+        return {"TP": tp, "FP": fp, "FN": fn, "precision": precision, "recall": recall, "F1": f1}
 
 
 def image_level_rates(kept, images):
@@ -310,14 +371,36 @@ def best_box_f1_threshold(table, scores, total_gt, grid):
     lgbm_train, so the methods are compared on one yardstick. Returns (threshold, counts).
     """
     check_label_files(table)
-    scored = table.assign(score=np.asarray(scores, dtype=float))
+    scores = np.asarray(scores, dtype=float)
+    counter = BoxCounter(table, scores, total_gt)
     best = None
     for t in grid:
         t = float(round(t, 2))
-        counts = detection_counts(scored[scored["score"] >= t], total_gt)
+        counts = counter.counts(scores >= t)
         if best is None or (counts["F1"], t) > (best[1]["F1"], best[0]):
             best = (t, counts)
     return best
+
+
+def cascade_keep(yolo_conf, prob, t_conf, t_prob):
+    """Cascade decision: YOLO-sure boxes pass, the verifier decides the rest (K23)."""
+    yolo_conf, prob = np.asarray(yolo_conf, dtype=float), np.asarray(prob, dtype=float)
+    return (yolo_conf >= t_conf) | (prob >= t_prob)
+
+
+def load_main_verifier(metas_by_tag):
+    """models/main_verifier.json if it matches the verifier on disk, else None (with a note)."""
+    path = MODELS_DIR / MAIN_VERIFIER_FILE
+    if not path.exists():
+        print("No main_verifier.json (run train_lgbm.py --ablation): cascade skipped")
+        return None
+    info = json.loads(path.read_text())
+    meta = metas_by_tag.get(info["tag"])
+    if meta is None or meta["threshold"] != info["model_threshold"] or meta["oof_box_f1"] != info["model_oof_box_f1"]:
+        print(f"main_verifier.json does not match lgbm_{info['tag']} on disk (stale): cascade skipped. "
+              "Run train_lgbm.py --ablation again.")
+        return None
+    return info
 
 
 def tune_yolo_threshold(train_feats, train_gt, grid=np.arange(0.15, 0.91, 0.01)):
@@ -353,6 +436,18 @@ def run_evaluation():
         test[f"prob_{meta['tag']}"] = probs
         methods.append((key, f"{key} (p>={meta['threshold']:.2f})", probs, meta["threshold"]))
         verifier_meta[key] = meta
+    main = load_main_verifier({m["tag"]: m for m in verifier_meta.values()})
+    if main:
+        tag, c = main["tag"], main["cascade"]
+        probs = test[f"prob_{tag}"].to_numpy()
+        main_meta = verifier_meta[f"verifier_{tag}"]
+        methods.append(("verifier_main", f"verifier_main = {tag} (p>={main_meta['threshold']:.2f})",
+                        probs, main_meta["threshold"]))
+        keep = cascade_keep(test["yolo_conf"], probs, c["t_conf"], c["t_prob"])
+        # kept boxes score 1 + yolo_conf, so within an image they are matched in YOLO order
+        score = np.where(keep, 1.0 + test["yolo_conf"].to_numpy(), 0.0)
+        methods.append(("cascade", f"cascade ({tag}: conf>={c['t_conf']:.2f} or p>={c['t_prob']:.2f})",
+                        score, 1.0))
 
     rows, rows_by_key, sweep, confusion, by_time = [], {}, [], [], []
     for key, label, scores, threshold in methods:
@@ -363,6 +458,8 @@ def run_evaluation():
         rows_by_key[key] = row
         confusion += [{"method": key, **r} for r in image_confusion(kept, images)]
         by_time += [{"method": key, **r} for r in figlib_detection_by_time(kept, images)]
+        if key == "cascade":
+            continue  # its score is a 0/1 decision, a threshold sweep means nothing
         for t in np.arange(0.05, 1.0, 0.05):
             k = scored[scored["score"] >= t]
             sweep.append({"method": key, "threshold": round(float(t), 2),
@@ -393,6 +490,7 @@ def run_evaluation():
         "test_gt_boxes": int(test_gt),
         "test_images_by_source": images["source"].value_counts().to_dict(),
         "yolo_threshold_tuned_on_lgbm_train": t_yolo,
+        "main_verifier": main,
         "candidate_coverage": coverage,
         "dropped_tiny_candidates": int(dropped),
         "methods": rows,
@@ -402,6 +500,9 @@ def run_evaluation():
     (METRICS_DIR / "evaluation_report.json").write_text(json.dumps(report, indent=2))
 
     base = [key for key, *_ in methods if not key.startswith(("verifier_drop_", "verifier_only_"))]
+    if main:
+        print(f"Main verifier (chosen on lgbm_train): {main['tag']} | cascade: keep if yolo_conf >= "
+              f"{main['cascade']['t_conf']} or prob >= {main['cascade']['t_prob']}")
     print(f"TEST: {len(images)} images | {test_gt} ground-truth smoke boxes | "
           f"by source: {report['test_images_by_source']}")
     print(f"Candidate coverage (recall ceiling): {coverage['covered']}/{coverage['gt_boxes']} = "
