@@ -137,7 +137,11 @@ def _draw_curves(ax, sweep, table, column):
     if "cascade" in table.index:
         c = table.loc["cascade"]
         ax.plot([c["recall"]], [c[column]], "D", color=INK, markersize=9, markeredgecolor="#ffffff",
-                markeredgewidth=1.5, zorder=6, label="Cascade (final system)")
+                markeredgewidth=1.5, zorder=6, label="Cascade")
+    if "verifier_equal_recall" in table.index:
+        e = table.loc["verifier_equal_recall"]
+        ax.plot([e["recall"]], [e[column]], "s", color="#f47230", markersize=9, markeredgecolor=INK,
+                markeredgewidth=1.5, zorder=6, label="Verifier at YOLO's recall")
     ax.set_xlim(left=0)
     ax.set_ylim(0, 1)
 

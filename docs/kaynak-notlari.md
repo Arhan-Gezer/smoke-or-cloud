@@ -112,7 +112,22 @@ Karar: Pyro-SDIS kuleleri ve FIgLib siteleri kendi içlerinde yeniden çekilir, 
 çekilişte hesaplanır (eşleştirilmiş fark). 8 test kulesinden ikisi görüntülerin çoğunu tuttuğu için
 aralık yaklaşıktır; "fark var" demek için kule bazlı tabloya da bakılır.
 
-## 7. Yapılmayan ama okunan fikirler
+## 7. İletim haritası (`src/features/haze.py`, #12)
+
+- He, Sun ve Tang (2009, CVPR; 2011, TPAMI): pus modeli `I = J·t + A·(1 − t)`. Pussuz bir dış mekân
+  karesinde her küçük bölgede en az bir renk kanalı çok koyudur; pus bu değeri yükseltir ve `t` buradan
+  tahmin edilir. `omega = 0.95`, 15×15 pencere ve "en parlak %0.1" makaledeki değerlerdir. Varsayımın
+  gökyüzünde ve beyaz yüzeylerde tutmadığını kendileri de yazıyorlar.
+  https://doi.org/10.1109/CVPR.2009.5206515 · https://doi.org/10.1109/TPAMI.2010.168
+
+Karar: guided filter ile inceltme yok, çünkü haritanın kutu içindeki ortalaması alınıyor. Gökyüzü hep
+"puslu" çıktığı için kutu, çevresindeki halkayla da karşılaştırılıyor (`trans_diff_ring`).
+
+Kendi kontrolümüz (30 gerçek kare): arazi yüksek, gökyüzü ve bulut düşük iletimli; uzak sırtlar
+yakındakilerden daha düşük. Beyaz çatılar da düşük iletimli çıkıyor, bu beklenen bir hata. Görüntü başına
+yaklaşık 25 ms.
+
+## 8. Yapılmayan ama okunan fikirler
 
 - **Zamansal süreklilik.** Duman aynı noktada kalıp büyür, bulut kayar. Projenin kapsamı dışında
   (DESIGN.md bölüm 1); raporda gelecek çalışma olarak geçer.

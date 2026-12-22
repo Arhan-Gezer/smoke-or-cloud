@@ -94,8 +94,16 @@ def legend_bar(width, items, text_width=None):
 
 # --- verifier and decisions --------------------------------------------------------------------
 
-def load_bundle(models_dir=None):
-    """The verifier the demo and the figures use: main verifier + cascade, or lgbm_with_conf."""
+DECISIONS = ("cascade", "equal_recall")
+
+
+def load_bundle(models_dir=None, decision="cascade"):
+    """The verifier the demo and the figures use: main verifier + cascade, or lgbm_with_conf.
+
+    decision="equal_recall" drops the cascade and uses the main verifier at the threshold that
+    matches the recall of the tuned YOLO on lgbm_train (K27); only this one can reject a box
+    that YOLO alone would report.
+    """
     models_dir = Path(models_dir or MODELS_DIR)
     main_path = models_dir / MAIN_VERIFIER_FILE
     info = json.loads(main_path.read_text()) if main_path.exists() else None
@@ -103,8 +111,13 @@ def load_bundle(models_dir=None):
     meta = json.loads((models_dir / f"lgbm_{tag}_meta.json").read_text())
     with open(models_dir / f"lgbm_{tag}.pkl", "rb") as f:
         model = pickle.load(f)
-    return {"tag": tag, "model": model, "feature_cols": meta["feature_cols"], "threshold": meta["threshold"],
-            "cascade": info["cascade"] if info else None}
+    bundle = {"tag": tag, "model": model, "feature_cols": meta["feature_cols"], "threshold": meta["threshold"],
+              "cascade": info["cascade"] if info else None, "equal_recall": info.get("equal_recall") if info else None}
+    if decision == "equal_recall":
+        if not bundle["equal_recall"]:
+            raise ValueError("main_verifier.json has no equal_recall threshold: run python src/train_lgbm.py --ablation")
+        bundle.update(cascade=None, threshold=bundle["equal_recall"]["threshold"])
+    return bundle
 
 
 def decide(yolo_conf, prob, bundle):
@@ -152,7 +165,9 @@ def predict_image(img_bgr, yolo_model, bundle):
 PLAIN_NAMES = {
     "yolo_conf": "YOLO confidence", "hsv_s_mean": "colour saturation", "hsv_v_mean": "brightness",
     "hsv_s_std": "saturation spread", "hsv_v_std": "brightness spread", "dark_channel_mean": "haze (dark channel)",
-    "dark_channel_std": "haze variation", "sobel_mag_mean": "edge strength", "sobel_mag_std": "edge variation",
+    "dark_channel_std": "haze variation", "trans_mean": "transmission (low = hazy)",
+    "trans_std": "transmission variation", "trans_diff_ring": "transmission vs surroundings",
+    "sobel_mag_mean": "edge strength", "sobel_mag_std": "edge variation",
     "laplacian_var": "sharpness (Laplacian)", "canny_density": "edge density", "glcm_contrast": "texture contrast",
     "glcm_homogeneity": "texture smoothness", "glcm_energy": "texture uniformity", "glcm_correlation": "texture correlation",
     "norm_yc": "height in the image", "aspect_ratio": "box shape", "rel_area": "box size",
@@ -280,13 +295,14 @@ def histogram_tile(gray_box, gray_ring, size, title):
     return _tile(canvas, size, title)
 
 
-def dip_panel(img_bgr, box, tile=(360, 260), columns=4):
+def dip_panel(img_bgr, box, tile=(360, 260), columns=None):
     """Grid of the DIP steps behind the features of one candidate box.
 
     Tiles: input, candidate crop, HSV saturation, Sobel magnitude, dark channel, CLAHE, and,
     when their modules exist, the transmission map (features/haze.py), the sky mask with the
     horizon (features/sky.py, features/horizon.py) and the box-vs-ring grey histograms
-    (features/histogram.py). Missing modules are simply skipped.
+    (features/histogram.py). Missing modules are simply skipped. By default the grid is 3 x 3
+    with all nine tiles and four columns wide with fewer; the demo asks for five columns.
     """
     img_h, img_w = img_bgr.shape[:2]
     x1, y1, x2, y2 = (int(round(v)) for v in box)
@@ -335,6 +351,7 @@ def dip_panel(img_bgr, box, tile=(360, 260), columns=4):
                 tiles.append(histogram_tile(hists[2], hists[3], tile, f"{len(tiles) + 1} grey histogram: box vs ring"))
         except Exception as err:
             print(f"histogram tile skipped: {err}")
+    columns = columns or (3 if len(tiles) == 9 else 4)
     while len(tiles) % columns:
         tiles.append(np.full_like(tiles[0], 255))
     rows = [np.hstack(tiles[i:i + columns]) for i in range(0, len(tiles), columns)]
@@ -351,14 +368,20 @@ CATEGORIES = (  # (name, target, accepted, share of the figures)
 )
 
 
-def pick_examples(preds, accepted, n, seed=RANDOM_SEED):
-    """Images for each category (by candidate target and decision), each image used once."""
+def pick_examples(preds, accepted, n, seed=RANDOM_SEED, yolo_threshold=None):
+    """Images for each category (by candidate target and decision), each image used once.
+
+    With yolo_threshold, rejected false alarms are taken from the boxes the tuned YOLO reports,
+    when there are any: those show what the verifier changes.
+    """
     preds = preds.assign(accepted=np.asarray(accepted, dtype=bool))
     rng = np.random.default_rng(seed)
     used, picked = set(), []
     for name, target, acc, share in CATEGORIES:
         want = max(1, int(round(share * n)))
         hits = preds[(preds["target"] == target) & (preds["accepted"] == acc)]
+        if name == "rejected_false_alarm" and yolo_threshold is not None and (hits["yolo_conf"] >= yolo_threshold).any():
+            hits = hits[hits["yolo_conf"] >= yolo_threshold]
         paths = [p for p in sorted(hits["rel_path"].unique()) if p not in used]
         for p in rng.permutation(paths)[:want] if paths else []:
             picked.append((name, p))
@@ -366,17 +389,20 @@ def pick_examples(preds, accepted, n, seed=RANDOM_SEED):
     return picked
 
 
-def write_prediction_figures(n, out_dir=None):
+def write_prediction_figures(n, out_dir=None, decision="cascade"):
     preds = pd.read_csv(METRICS_DIR / "test_predictions.csv")
     report = json.loads((METRICS_DIR / "evaluation_report.json").read_text())
-    bundle = load_bundle()
+    bundle = load_bundle(decision=decision)
     prob = preds[f"prob_{bundle['tag']}"]
     accepted = decide(preds["yolo_conf"], prob, bundle)
     preds = preds.assign(prob=prob, accepted=accepted)
-    out_dir = Path(out_dir or FIGURES_DIR / "predictions")
+    out_dir = Path(out_dir or FIGURES_DIR / ("predictions" if decision == "cascade" else f"predictions_{decision}"))
     out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("[0-9][0-9]_*.jpg"):
+        old.unlink()  # pictures of an earlier run would mix with the new ones
     written = 0
-    for i, (name, rel_path) in enumerate(pick_examples(preds, accepted, n), start=1):
+    t_yolo = report["yolo_threshold_tuned_on_lgbm_train"]
+    for i, (name, rel_path) in enumerate(pick_examples(preds, accepted, n, yolo_threshold=t_yolo), start=1):
         img = cv2.imread(str(DATA_DIR / rel_path))
         if img is None:
             print(f"unreadable: {rel_path}")
@@ -384,11 +410,11 @@ def write_prediction_figures(n, out_dir=None):
         cands = preds[preds["rel_path"] == rel_path]
         first = cands.iloc[0]
         gt = load_gt_boxes(DATA_DIR / first["label_rel_path"], img.shape[1], img.shape[0]) if first["has_boxes"] else []
-        panel = prediction_panel(img, cands, gt, report["yolo_threshold_tuned_on_lgbm_train"], cands["accepted"])
+        panel = prediction_panel(img, cands, gt, t_yolo, cands["accepted"])
         cv2.imwrite(str(out_dir / f"{i:02d}_{name}_{Path(rel_path).stem}.jpg"), panel)
         written += 1
     print(f"{written} prediction figures -> {out_dir} (verifier: {bundle['tag']}"
-          f"{', cascade' if bundle['cascade'] else ''})")
+          + (", cascade)" if bundle["cascade"] else f", prob >= {bundle['threshold']})"))
     return written
 
 
@@ -426,13 +452,14 @@ if __name__ == "__main__":
     parser.add_argument("--dip-panel", metavar="REL_PATH", help="image path relative to the data folder")
     parser.add_argument("--box", type=float, nargs=4, metavar=("X1", "Y1", "X2", "Y2"))
     parser.add_argument("--dip-panel-auto", type=int, metavar="N", help="N panels: half smoke, half false alarms")
+    parser.add_argument("--decision", choices=DECISIONS, default="cascade", help="which rule the figures show")
     args = parser.parse_args()
     if not (args.predictions or args.dip_panel or args.dip_panel_auto):
         parser.error("give --predictions, --dip-panel or --dip-panel-auto")
     if args.dip_panel and not args.box:
         parser.error("--dip-panel needs --box x1 y1 x2 y2")
     if args.predictions:
-        write_prediction_figures(args.predictions)
+        write_prediction_figures(args.predictions, decision=args.decision)
     if args.dip_panel:
         write_dip_panels([(args.dip_panel, tuple(args.box), "manual")])
     if args.dip_panel_auto:

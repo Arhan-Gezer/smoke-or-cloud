@@ -17,8 +17,47 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
 
 ## Kayıtlar
 
+### 2026-12-22 öğle · Hata vakaları ve kule bazlı güven aralığı, 35 özellik (#13, #23)
+- **Durum:** geçerli, ama son sayılar değil: iletim haritası (#12) eklenince Aşama 2 yeniden koşulacak.
+- **Commit:** `9062990`
+- **Komut:** `python src/failures.py`, `python src/uncertainty.py`; modeller ve tahminler bir önceki koşudan
+- **Çalıştıran ve ortam:** Arhan, Colab
+- **Tam çıktı:** [loglar/2026-12-22_hata_ve_aralik_35_ozellik.txt](loglar/2026-12-22_hata_ve_aralik_35_ozellik.txt)
+- **Sonuç:** (seçilmiş satırlar)
+  ```
+  Kaçan duman 994 / 2049: YOLO hiç önermedi 749 (353'ü küçük kutu), önerildi ve elendi 245
+  Yanlış kutu 808: dumansız görselde 514, dumanlı görselin başka yerinde 171, dumanın üstünde gevşek 111, ikinci kutu 12
+
+  %95 aralık (2000 çekiliş, 8 Pyro kulesi ve 33 FIgLib sitesi)
+  cascade - yolo_tuned       F1 +0.006 [-0.001, +0.009]   recall +0.014 [+0.003, +0.021]
+                             FAR Pyro +0.012 [+0.003, +0.021]   FAR FIgLib +0.003 [+0.001, +0.006]
+  rule_horizon - yolo_tuned  F1 +0.001 [-0.004, +0.011]   FAR Pyro -0.034 [-0.047, -0.003]
+                             FAR FIgLib -0.019 [-0.039, -0.005]   tespit FIgLib -0.080 [-0.109, -0.055]
+  recall 0.50'de doğrulayıcı - YOLO:
+                             FAR Pyro -0.072 [-0.103, -0.033]   FAR FIgLib -0.011 [-0.045, +0.017]
+                             tespit FIgLib -0.054 [-0.094, -0.022]
+
+  lgbm_train ortalamaları    hist_bhatta_hs  hist_chi2_gray  touches_ground
+  target 0 (yanlış alarm)             0.484           0.911           0.926
+  target 1 (duman)                    0.465           0.890           0.967
+  ```
+- **Yorum:**
+  - Kademeli karar ile ayarlı YOLO arasında F1 farkı belirsiz (aralık sıfırı içeriyor). Fark varsa da
+    yönü belli: biraz daha çok duman, biraz daha çok yanlış alarm. Nedeni yapısal: `t_conf` ayarlı
+    YOLO eşiğiyle aynı (0.32) çıktı, yani kademeli karar YOLO'nun kutularını hiç eleyemiyor, yalnızca
+    yenilerini ekliyor. Bu yüzden K27 satırı eklendi.
+  - Aynı recall'da doğrulayıcının Pyro'daki kazancı kule bazında da sıfırdan ayrılıyor. FIgLib'de
+    yanlış alarm farkı belirsiz, tespit kaybı belirgin.
+  - Tek bir yöntemin F1 aralığı çok geniş (0.30 ile 0.66 arası): kuleler çok farklı (cabanelle 0.76,
+    haguenau 0.40). Yöntemler bu yüzden eşleştirilmiş farkla karşılaştırılır.
+  - Yanlış kutuların 123'ü (111 + 12) gerçek dumanın üstünde; bunlar bulut değil, yer hatası.
+  - İki histogram mesafesi duman ve yanlış alarmda neredeyse aynı. Yanlış alarmların %93'ü de ufka
+    değiyor. İki grubun tek başına zayıf kalmasını bu iki satır açıklıyor.
+  - En emin 12 yanlış alarmın içinde alçak bulut öne çıkmıyor; mercek parlaması, su yüzeyi ve gözle duman gibi
+    görünen kutular var. Kategorileri bir kişi son koşudan sonra yazacak (#23).
+
 ### 2026-12-22 öğlen · Son koşu: 35 özellik, düzeltilmiş ufuk (#5, #11, #13, #18, #19, #20, #21, #22, #35)
-- **Durum:** geçerli. **Rapora ve slaytlara giren Aşama 2 sayıları bu koşudandır**; bundan sonra özellik eklenmez.
+- **Durum:** geçerli, ama son sayılar değil: iletim haritası (#12) eklenince Aşama 2 yeniden koşulacak.
 - **Commit:** `e235782` (çıktıda commit satırı yok; 35 özellik ve `rule_horizon` satırı bu sürümde geldi)
 - **Komut:** `python src/dip_features.py`, `python src/train_lgbm.py --ablation`, `python src/evaluate.py`,
   `python src/plots.py`, `python src/visualize.py --predictions 12 --dip-panel-auto 4`,

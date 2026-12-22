@@ -25,9 +25,9 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 | Splits by tower (`splits/manifest.csv`, 16,292 images, 26 Pyro-SDIS towers; all of FIgLib in `test`) | committed, last changed on 20.12.2026 (see Splits); do not regenerate |
 | Stage 1: YOLO training and candidate extraction (prints candidate coverage) | trained on 21.12.2026 with the corrected split; results in `docs/deneyler.md` |
 | Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below); threshold chosen by box-level F1 like the YOLO baseline (21.12.2026) |
-| Extra feature groups (`src/features/`) | sky mask, horizon and ground contact, box-vs-ring histogram distances: done (7 features, #10, #11, #13); transmission map: issue #12 |
+| Extra feature groups (`src/features/`) | sky mask, horizon and ground contact, transmission map, box-vs-ring histogram distances: done (10 features, #10–#13) |
 | Evaluation against a tuned YOLO baseline | rewritten; image-level confusion per source, FIgLib by minutes after ignition, ablation table (#18, #19) |
-| Main verifier and cascade | `--ablation` picks the main verifier by out-of-fold box F1 and tunes the cascade "keep if YOLO is sure or the verifier says smoke" (DESIGN.md K22, K23) |
+| Main verifier and cascade | `--ablation` picks the main verifier by out-of-fold box F1 and tunes the cascade "keep if YOLO is sure or the verifier says smoke"; a third threshold matches the recall of the tuned YOLO on the training towers (DESIGN.md K22, K23, K27) |
 | Figures: predictions side by side, DIP step panels | done (`src/visualize.py`, #22); CLAHE helper only (#14) |
 | Live demo window | done (`src/demo.py`, #30); runs offline on a laptop with the files in `outputs/models/` |
 | Curves, same-recall comparison, gain and SHAP importance | done (`src/plots.py`, #20, #21) |
@@ -40,7 +40,8 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 
 Test set: 2,475 Pyro-SDIS images from 8 unseen towers and 3,914 FIgLib frames from 33 sites. Every
 threshold was chosen on the verifier's training towers. False alarms: share of smoke-free images with
-at least one box. Full log: `docs/deneyler.md` (22.12.2026, final run).
+at least one box. Full log: `docs/deneyler.md` (22.12.2026, run with 35
+features; the table will be replaced by the run with the transmission map).
 
 | Method | Precision | Recall | F1 | False alarms Pyro-SDIS | False alarms FIgLib |
 |---|---|---|---|---|---|
@@ -48,7 +49,7 @@ at least one box. Full log: `docs/deneyler.md` (22.12.2026, final run).
 | YOLO, tuned (conf ≥ 0.32) | 0.570 | 0.501 | 0.533 | 33.5 % | 15.9 % |
 | Tuned YOLO + horizon rule | 0.588 | 0.489 | 0.534 | 30.1 % | 14.0 % |
 | Verifier alone | 0.478 | 0.588 | 0.527 | 41.1 % | 26.2 % |
-| Cascade (final system) | 0.566 | 0.515 | 0.539 | 34.7 % | 16.2 % |
+| Cascade | 0.566 | 0.515 | 0.539 | 34.7 % | 16.2 % |
 
 The cascade is on a par with the tuned YOLO: 28 more smoke boxes, 32 more wrong ones. At the same
 recall (0.50) the verifier lowers false alarms on the Pyro-SDIS towers from 33.7 % to 26.5 %; on
@@ -61,7 +62,7 @@ src/                  pipeline code (run with plain python, no notebook needed)
   config.py           paths (from environment variables) and parameters
   boxes.py            IoU and YOLO label helpers
   yolo_detector.py    Stage 1: train YOLO, extract candidate boxes
-  dip_features.py     Stage 2a: classical features per candidate (28 features + modules below = 35)
+  dip_features.py     Stage 2a: classical features per candidate (28 features + modules below = 38)
   features/           extra feature groups, one file per group; picked up automatically
     common.py         shared helpers (dark channel, ring around a box, per-image cache)
   train_lgbm.py       Stage 2b: LightGBM verifier (grouped cross-validation), main verifier, cascade

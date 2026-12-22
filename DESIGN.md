@@ -84,7 +84,7 @@ zamanlı çalışma, yeni veri etiketleme, piksel düzeyinde duman segmentasyonu
 | Segmentation | Eşiklemeyle gökyüzü maskesi | var (#10) |
 | Morphological processing | Maske temizleme (açma, kapama); dark channel'da erozyon | var (#10) |
 | Histogram operations | Kutu ile çevresi arasında histogram mesafeleri; Otsu eşiği; CLAHE | var (#13) |
-| Intensity transformations | CLAHE ön işleme | planlı (#14) |
+| Intensity transformations | CLAHE (yalnız görselleştirme; özelliklere girmez) | var (#14) |
 
 Takvim (20.12.2026'da yeniden yapıldı). İlk plandaki 17 ve 19 Aralık hedefleri ilerleme
 olmadan geçti; iki iş günü kaldı. Panodaki milestone tarihleri 21.12.2026'da bu tabloya göre
@@ -209,7 +209,7 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
 - `{split}_meta.json`: `images`, `gt_boxes` (recall paydası), `covered`, `small`,
   `small_covered` ve hesabın ayarları.
 
-### 5.2 Aşama 2a: `src/dip_features.py` (var, 28 özellik + `src/features/` modülleri = 35)
+### 5.2 Aşama 2a: `src/dip_features.py` (var, 28 özellik + `src/features/` modülleri = 38)
 
 28 özellik bu dosyada, tek fonksiyondadır (`extract_roi_dip_features`). Yeni gruplar
 `src/features/` altına ayrı dosyalar olarak eklenir; iskeleti kuruldu
@@ -218,7 +218,7 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
 | Grup | Özellikler | DIP işlemi |
 |---|---|---|
 | `color` (11) | `hsv_h_cos, hsv_h_sin, hsv_h_concentration, hsv_s_mean, hsv_s_std, hsv_v_mean, hsv_v_std, lab_l_mean, lab_a_mean, lab_b_mean, lab_b_std` | HSV ve LAB dönüşümü; ton dairesel olduğu için doygunluk ağırlıklı dairesel ortalama |
-| `haze` (2) | `dark_channel_mean, dark_channel_std` | Dark Channel Prior: kanallar arası minimum, ardından 15×15 erozyon |
+| `haze` (2, +3 `haze.py`'de) | `dark_channel_mean, dark_channel_std`; `trans_mean, trans_std, trans_diff_ring` | Dark Channel Prior: kanallar arası minimum, ardından 15×15 erozyon; iletim haritası (bölüm 6.4) |
 | `edges` (5) | `sobel_mag_mean, sobel_mag_std, laplacian_var, canny_density, border_grad_ratio` | Sobel 3×3, Laplacian, Canny (50, 150) |
 | `texture` (6) | `glcm_contrast, glcm_homogeneity, glcm_energy, glcm_correlation, shannon_entropy, fft_hf_ratio` | 64×64'e küçültme; 32 seviyeli GLCM; 2B FFT'de yüksek frekans payı |
 | `geometry` (3) | `norm_yc, aspect_ratio, rel_area` | Kutunun konumu ve biçimi |
@@ -250,9 +250,12 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
   kutu düzeyi F1'e göre birlikte aranır (`t_conf` 0.15–0.90, `t_prob` 0.00–0.98 ve "hiçbirini
   kurtarma" = 1.01). `t_prob = 1.01` çıkarsa doğrulayıcı hiçbir şey katmıyor demektir ve kural
   ayarlı YOLO'ya döner. Tutulan kutular eşleştirmede `yolo_conf` sırasıyla dizilir.
+- **YOLO'nun recall'undaki eşik** (K27): ana doğrulayıcının, kat dışı kutu recall'u ayarlı YOLO'nun
+  `lgbm_train`'deki recall'undan aşağı düşmeyen en yüksek eşiği. Bu kural YOLO'nun emin olduğu kutuyu
+  da eleyebilir.
 - Çıktı: `models/lgbm_{tag}.pkl`, `models/lgbm_{tag}_meta.json`,
   `metrics/feature_importance_{tag}.csv`; `--ablation` ile ayrıca `models/main_verifier.json`
-  (ana modelin etiketi, iki eşik ve kat dışı P/R/F1).
+  (ana modelin etiketi, kademeli kararın iki eşiği, YOLO'nun recall'undaki eşik ve kat dışı P/R/F1).
 
 ### 5.4 Değerlendirme: `src/evaluate.py` (var)
 
@@ -271,6 +274,7 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
   satır eklenir: `verifier_main` (ana model, kendi eşiğiyle) ve `cascade`. Dosyadaki eşik ya
   da F1 modelin meta dosyasıyla uyuşmuyorsa (model sonradan yeniden eğitilmiş) iki satır da
   atlanır ve konsola yazılır. `cascade` eşik taramasına girmez; iki eşiği zaten sabittir.
+- **YOLO'nun recall'unda doğrulayıcı** (K27): `verifier_equal_recall` satırı; eşiği `lgbm_train`'den gelir.
 - **Ufuk kuralı** (K25): `rule_horizon` satırı; taramada YOLO eşiği değişir, kural sabit kalır.
 - **Eşik taraması** (`pr_sweep.csv`): 0.02'lik ızgara ve yöntemin kendi skorlarının %1'lik
   dilimleri; aynı recall'da karşılaştırma için sık olmalıdır.
@@ -425,6 +429,9 @@ Sınır: vadide araziye değen alçak bulut (örnek: `brison-127_2024-06-25`) bu
 başına ayrılmaz. Diğer gruplarla birlikte çalışması beklenir.
 
 ### 6.4 İletim haritası: `haze.py` (#12)
+
+Durum: kod var (22.12.2026). 21 Aralık'tan sonra özellik eklenmeyecekti; bu grup baştan planlıydı ve
+son koşudan önce Arhan'ın kararıyla eklendi. Özellikler mevcut `haze` grubuna girer (2 + 3).
 
 Mevcut `dark_channel_mean` yalnızca kutunun içinde ve atmosferik ışıkla normalize edilmeden
 hesaplanıyor. He, Sun ve Tang'ın iletim tahmini tam görüntüde yapılır:
@@ -622,6 +629,7 @@ Bu kararlar ekipçe konuşulmadan değiştirilmez.
 | K24 | Ufuk alttan taranır ve parlak bölge boyunca aşağı uzatılır; `touches_ground` payı iki yönlüdür (22.12.2026) | Yukarıdan tarama dokulu bulutta, FIgLib tarih yazısında ve anten direğinde duruyordu; bulut "zemine değiyor" sayılıyordu. Tasarım kararı test dışındaki 9 karede verildi, 18 karede kontrol edildi (docs/kaynak-notlari.md bölüm 1). Gökyüzü maskesi (`sky.py`) değişmedi |
 | K25 | Tabloya öğrenmesiz bir satır eklenir: `rule_horizon` = ayarlı YOLO + "alt kenarı ufkun üstünde kalan kutuyu at" (22.12.2026, #35) | "Makine öğrenmesi basit bir kurala ne katıyor?" sorusunun cevabı. Kural elle yazılmıştır ve ayarlanan bir eşiği yoktur; ufuk bulunamazsa YOLO'ya uyar |
 | K26 | Belirsizlik kule ve site bazında örneklenerek verilir (`src/uncertainty.py`): 2000 çekiliş, %95 aralık, ayarlı YOLO'ya göre eşleştirilmiş fark; ayrıca ana doğrulayıcı ile YOLO aynı recall'da (0.50) karşılaştırılır (22.12.2026) | Aynı kulenin görüntüleri bağımsız değil; görüntü bazlı aralık sahte bir kesinlik verirdi. Test'te 8 Pyro kulesi olduğu için aralık yaklaşıktır ve muhtemelen dardır; kule bazlı tabloyla birlikte okunur |
+| K27 | Tabloya `verifier_equal_recall` eklenir: ana doğrulayıcı, `lgbm_train`'de ayarlı YOLO kadar duman bulan en yüksek eşikle (22.12.2026) | Projenin sorusu "aynı dumanı bulurken daha az yanlış alarm". Kademeli karar bunu ölçemez: `t_conf` ayarlı YOLO eşiğiyle aynı çıkınca yalnızca kutu ekler, YOLO'nun alarmını hiç silmez. Eşik test'ten değil eğitim kulelerinden seçilir. **Kural, 35 özellikli koşunun test sonucu görüldükten sonra yazıldı; raporda böyle belirtilir.** Demo ve figürler `--decision equal_recall` ile bu kuralı kullanabilir |
 
 ## 10. Açık kararlar
 

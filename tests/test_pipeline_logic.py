@@ -330,16 +330,20 @@ def test_run_evaluation_end_to_end(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     metrics = tmp_path / "metrics"
 
-    # yolo_low, yolo_tuned, rule_horizon, 4 verifiers, verifier_main, cascade
-    assert len(table) == 9 and table["key"].is_unique
+    # yolo_low, yolo_tuned, rule_horizon, 4 verifiers, verifier_main, cascade, verifier_equal_recall
+    assert len(table) == 10 and table["key"].is_unique
     sweep = pd.read_csv(metrics / "pr_sweep.csv")
-    assert set(table["key"]) - set(sweep["method"]) == {"cascade"}
+    assert set(table["key"]) - set(sweep["method"]) == {"cascade", "verifier_equal_recall"}
     assert not sweep.duplicated(["method", "threshold"]).any() and sweep["threshold"].gt(0).all()
     preds = pd.read_csv(metrics / "test_predictions.csv")
     c = main["cascade"]
     kept = preds[evaluate.cascade_keep(preds["yolo_conf"], preds["prob_with_conf"], c["t_conf"], c["t_prob"])]
     expected = evaluate.detection_counts(kept.assign(score=kept["yolo_conf"]), 12)
     row = table[table["method"].str.startswith("cascade")].iloc[0]
+    assert (row["TP"], row["FP"]) == (expected["TP"], expected["FP"])
+    kept = preds[preds["prob_with_conf"] >= main["equal_recall"]["threshold"]]
+    expected = evaluate.detection_counts(kept.assign(score=kept["prob_with_conf"]), 12)
+    row = table[table["key"] == "verifier_equal_recall"].iloc[0]
     assert (row["TP"], row["FP"]) == (expected["TP"], expected["FP"])
     assert table["method"].str.startswith("verifier_main = with_conf").any()
     conf = pd.read_csv(metrics / "image_confusion.csv")
@@ -446,6 +450,18 @@ def test_ablation_writes_the_main_verifier(tmp_path, monkeypatch):
     assert info["tag"] == max(pool, key=lambda m: (m["oof_box_f1"], m["oof_roc_auc"]))["tag"]
     assert set(info["candidates"]) == {m["tag"] for m in pool}
     assert {"t_conf", "t_prob", "oof_box_f1"} <= set(info["cascade"])
+    e = info["equal_recall"]
+    assert e["oof_box_recall"] >= e["yolo_recall"] and 0 <= e["threshold"] < 1
+
+
+def test_equal_recall_threshold_is_the_highest_that_keeps_yolos_recall(tmp_path, monkeypatch):
+    df, oof = cascade_table(tmp_path, monkeypatch, prob_on_smoke=0.6)
+    t, counts, t_yolo, yolo = train_lgbm.equal_recall_threshold(df, oof, train_gt=2)
+    assert yolo["recall"] == 1.0 and yolo["FP"] == 1               # YOLO needs conf 0.3 for B and takes the cloud too
+    assert t == 0.6 and (counts["TP"], counts["FP"]) == (2, 0)     # same smoke, the cloud is rejected
+    df, oof = cascade_table(tmp_path, monkeypatch, prob_on_smoke=0.02)
+    t, counts, *_ = train_lgbm.equal_recall_threshold(df, oof, train_gt=2)
+    assert t == 0.02 and counts["recall"] == 1.0                   # a weak verifier has to keep everything
 
 
 def test_horizon_rule_rejects_only_boxes_above_the_horizon():

@@ -141,6 +141,20 @@ def test_load_bundle_prefers_the_main_verifier(tmp_path):
     assert bundle["tag"] == "drop_geometry" and bundle["cascade"]["t_conf"] == 0.5
 
 
+def test_load_bundle_equal_recall_lets_the_verifier_overrule_yolo(tmp_path):
+    write_model(tmp_path, "drop_geometry", 0.2)
+    path = tmp_path / "main_verifier.json"
+    path.write_text(json.dumps({"tag": "drop_geometry", "cascade": {"t_conf": 0.5, "t_prob": 0.3}}))
+    with pytest.raises(ValueError, match="--ablation"):
+        visualize.load_bundle(tmp_path, decision="equal_recall")
+    path.write_text(json.dumps({"tag": "drop_geometry", "cascade": {"t_conf": 0.5, "t_prob": 0.3},
+                                "equal_recall": {"threshold": 0.4}}))
+    sure_cloud = ([0.9], [0.1])
+    assert visualize.decide(*sure_cloud, visualize.load_bundle(tmp_path)).tolist() == [True]
+    bundle = visualize.load_bundle(tmp_path, decision="equal_recall")
+    assert bundle["threshold"] == 0.4 and visualize.decide(*sure_cloud, bundle).tolist() == [False]
+
+
 def test_decide_without_cascade_uses_the_threshold():
     acc = visualize.decide([0.9, 0.2, 0.2], [0.1, 0.6, np.nan], {"threshold": 0.5, "cascade": None})
     assert acc.tolist() == [False, True, False]
@@ -163,7 +177,11 @@ def test_prediction_figures_from_test_predictions(tmp_path, monkeypatch):
                      "target": 1.0 if smoke else 0.0, "prob_with_conf": 0.8 if i % 4 < 2 else 0.2})
     pd.DataFrame(rows).to_csv(tmp_path / "METRICS_DIR/test_predictions.csv", index=False)
     (tmp_path / "METRICS_DIR/evaluation_report.json").write_text('{"yolo_threshold_tuned_on_lgbm_train": 0.32}')
+    stale = tmp_path / "FIGURES_DIR/predictions/01_rejected_smoke_old.jpg"
+    stale.parent.mkdir()
+    stale.write_bytes(b"old")
     assert visualize.write_prediction_figures(12) == 12
+    assert not stale.exists()
     names = sorted(p.name for p in (tmp_path / "FIGURES_DIR/predictions").iterdir())
     assert sum(n.split("_", 1)[1].startswith("rejected_false_alarm") for n in names) == 4
     assert all(n.endswith(".jpg") for n in names)
@@ -175,13 +193,23 @@ def test_pick_examples_uses_each_image_once():
     assert len({p for _, p in picked}) == len(picked)
 
 
+def test_pick_examples_prefers_alarms_the_verifier_removed():
+    preds = pd.DataFrame({"rel_path": list("abcd"), "target": [0, 0, 0, 1], "yolo_conf": [0.2, 0.6, 0.2, 0.7]})
+    picked = visualize.pick_examples(preds, [False, False, False, True], 12, yolo_threshold=0.32)
+    assert [p for name, p in picked if name == "rejected_false_alarm"] == ["b"]
+    picked = visualize.pick_examples(preds, [False, True, False, True], 12, yolo_threshold=0.32)
+    assert len([p for name, p in picked if name == "rejected_false_alarm"]) == 2   # none above: use what there is
+
+
 def test_every_feature_has_a_plain_name():
     assert set(visualize.PLAIN_NAMES) == {"yolo_conf", *FEATURE_NAMES}
 
 
 def test_dip_panel_with_the_real_modules():
     panel = visualize.dip_panel(scene(), (280, 100, 360, 220))
-    assert panel.shape == (2 * (260 + 30), 4 * 360, 3)              # 6 steps + sky/horizon + histogram
+    assert panel.shape == (3 * (260 + 30), 3 * 360, 3)     # 6 steps + transmission + sky/horizon + histogram
+    wide = visualize.dip_panel(scene(), (280, 100, 360, 220), columns=5)
+    assert wide.shape == (2 * (260 + 30), 5 * 360, 3)
 
 
 def test_histogram_tile_draws_both_distributions():

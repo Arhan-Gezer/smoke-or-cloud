@@ -47,7 +47,7 @@ def world(tmp_path, monkeypatch):
     images, preds = pd.DataFrame(images), pd.DataFrame(cands)
     preds.to_csv(tmp_path / "METRICS_DIR/test_predictions.csv", index=False)
     (tmp_path / "METRICS_DIR/evaluation_report.json").write_text('{"yolo_threshold_tuned_on_lgbm_train": 0.4}')
-    bundle = {"tag": "main", "threshold": 0.5, "cascade": {"t_conf": 0.45, "t_prob": 0.6}, "model": None, "feature_cols": []}
+    bundle = {"tag": "main", "threshold": 0.5, "cascade": {"t_conf": 0.45, "t_prob": 0.6}, "equal_recall": {"threshold": 0.15}, "model": None, "feature_cols": []}
     monkeypatch.setattr(failures, "load_bundle", lambda *a: bundle)
     monkeypatch.setattr(uncertainty, "load_bundle", lambda *a: bundle)
     monkeypatch.setattr(failures, "load_manifest", lambda split: images)
@@ -114,7 +114,7 @@ def tables_for(world):
 
 def test_group_counts_add_up_to_the_evaluation(world):
     preds, images, tables = tables_for(world)
-    assert set(tables) == {"yolo_tuned", "rule_horizon", "verifier_main", "cascade"}
+    assert set(tables) == {"yolo_tuned", "rule_horizon", "verifier_main", "cascade", "verifier_equal_recall"}
     kept = preds[preds["yolo_conf"] >= 0.4]
     direct = evaluate.detection_counts(kept.assign(score=kept["yolo_conf"]), 16)
     rates = evaluate.image_level_rates(kept, images)
@@ -148,7 +148,7 @@ def test_intervals_contain_the_value_and_identical_methods_do_not_differ(world):
 def test_uncertainty_main_writes_both_tables(world, capsys):
     root, _, _ = world
     uncertainty.main(200)
-    assert len(pd.read_csv(root / "METRICS_DIR/bootstrap_ci.csv")) == 4 * 6
+    assert len(pd.read_csv(root / "METRICS_DIR/bootstrap_ci.csv")) == 5 * 6
     assert len(pd.read_csv(root / "METRICS_DIR/per_tower.csv")) == 4
     assert "F1 of the cascade minus yolo_tuned" in capsys.readouterr().out
 
@@ -168,4 +168,4 @@ def test_same_recall_uses_the_highest_threshold_that_reaches_the_target(world, c
     base = result[(result["method"] == "yolo_same_recall") & (result["metric"] == "far_pyro_sdis")].iloc[0]
     assert row["against"] == "yolo_same_recall" and row["diff"] == pytest.approx(row["value"] - base["value"])
     assert result[result["method"] == "yolo_same_recall"]["diff"].isna().all()
-    assert "At a recall of 0.50, verifier minus YOLO:" in capsys.readouterr().out
+    assert "On the test curves at a recall of 0.50, verifier minus YOLO:" in capsys.readouterr().out
