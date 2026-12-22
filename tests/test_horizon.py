@@ -79,7 +79,7 @@ def test_night_image_returns_nan():
 
 
 def test_horizon_profile_rejects_mostly_nan_columns_and_fills_small_gaps():
-    # >50% of columns have top pixel False -> None
+    # >50% of the columns have no sky at all -> None
     mostly_false = np.zeros((100, 200), dtype=bool)
     mostly_false[:50, :90] = True
     assert horizon.horizon_profile(mostly_false) is None
@@ -117,3 +117,47 @@ def test_debug_image_returns_valid_bgr():
     night = np.full((400, 600, 3), 20, dtype=np.uint8)
     out_night = horizon.debug_image(night, [(100, 150, 200, 250)])
     assert out_night.shape == night.shape and out_night.dtype == np.uint8
+
+
+def test_holes_in_the_sky_do_not_lift_the_horizon():
+    """A timestamp strip and a dark cloud leave holes in the mask; the horizon stays below them."""
+    mask = np.zeros((100, 200), dtype=bool)
+    mask[:60] = True
+    mask[2:6, :120] = False       # overlay text close to the top
+    mask[20:40, 100:180] = False  # textured cloud
+    assert np.allclose(horizon.horizon_profile(mask), 60.0)
+
+
+def test_bright_clouds_missing_from_the_mask_are_crossed():
+    """The mask ends at row 30, but the bright cloud band goes on down to the terrain at row 60."""
+    mask = np.zeros((100, 200), dtype=bool)
+    mask[:30] = True
+    bright = np.zeros((100, 200), dtype=bool)
+    bright[:60] = True
+    bright[80:90] = True          # a bright roof further down is not part of the sky
+    assert np.allclose(horizon.horizon_profile(mask), 30.0)
+    assert np.allclose(horizon.horizon_profile(mask, bright), 60.0)
+
+
+def test_textured_cloud_band_above_the_terrain():
+    """Whole module on an image: smooth sky, textured bright clouds, dark terrain."""
+    rng = np.random.default_rng(3)
+    img = flat_horizon_scene(h=600, w=800, horizon_y=360)
+    img[200:360] = rng.integers(170, 256, size=(160, 800, 3), dtype=np.uint8)
+    cache = {}
+    assert abs(float(np.median(horizon.get_horizon(img, cache))) - 360) <= 8
+    cloud = horizon.extract(img, (300, 230, 420, 320), cache)
+    assert cloud["touches_ground"] == 0.0 and cloud["above_horizon_ratio"] == 1.0
+    plume = horizon.extract(img, (300, 300, 360, 420), cache)
+    assert plume["touches_ground"] == 1.0
+
+
+def test_distant_plume_starting_on_the_horizon_touches_the_ground():
+    img = flat_horizon_scene(h=600, w=800, horizon_y=300)
+    cache = {}
+    hy = float(np.median(horizon.get_horizon(img, cache)[300:340]))
+    margin = horizon.TOUCH_MARGIN * 600
+    on_line = horizon.extract(img, (300, 240, 340, int(round(hy))), cache)
+    assert on_line["touches_ground"] == 1.0
+    clearly_above = horizon.extract(img, (300, 240, 340, int(hy - 3 * margin)), cache)
+    assert clearly_above["touches_ground"] == 0.0

@@ -1,6 +1,6 @@
 # Duman mı Bulut mu: tasarım belgesi
 
-Son güncelleme: 21.12.2026 · Sunum: 23.12.2026 (10–15 dk) · Zip sunumdan önce yüklenir
+Son güncelleme: 22.12.2026 · Teslim: 23.12.2026 Çarşamba 23:59 · Sunum: 24.12.2026 Perşembe (10–15 dk)
 
 Bu dosya projede **ne yapacağımızı, nasıl ve neden** yapacağımızı anlatır. Ekip üyeleri ve
 kullandıkları yapay zekâ ajanları için başvuru kaynağıdır. Bir işe başlamadan önce ilgili
@@ -81,9 +81,9 @@ zamanlı çalışma, yeni veri etiketleme, piksel düzeyinde duman segmentasyonu
 | Color space conversions | HSV ve LAB özellikleri | var |
 | Spatial filtering | Sobel, Laplacian, Canny; dark channel'daki minimum filtre | var |
 | Feature extraction | GLCM, entropi, FFT, geometri, çevre farkı | var |
-| Segmentation | Eşiklemeyle gökyüzü maskesi | planlı (#10) |
-| Morphological processing | Maske temizleme (açma, kapama); dark channel'da erozyon | erozyon var, maske planlı (#10) |
-| Histogram operations | Kutu ile çevresi arasında histogram mesafeleri | planlı (#13) |
+| Segmentation | Eşiklemeyle gökyüzü maskesi | var (#10) |
+| Morphological processing | Maske temizleme (açma, kapama); dark channel'da erozyon | var (#10) |
+| Histogram operations | Kutu ile çevresi arasında histogram mesafeleri; Otsu eşiği; CLAHE | var (#13) |
 | Intensity transformations | CLAHE ön işleme | planlı (#14) |
 
 Takvim (20.12.2026'da yeniden yapıldı). İlk plandaki 17 ve 19 Aralık hedefleri ilerleme
@@ -95,7 +95,8 @@ güncellendi.
 | 20 Ara Pazar gece | YOLO düzeltilmiş bölmeyle yeniden eğitildi, adaylar üretildi ve Drive'da paylaşıldı; işler bölüşüldü |
 | 21 Ara Pazartesi | Yeni DIP özellikleri (#10–#14), temel hat ve deneyler (#5, #18–#22) çalıştı, sayılar `docs/deneyler.md`'de. Rapor iskeleti, Introduction, Methodology 4.2, Experimental Setup ve literatür yazıldı; slayt iskeleti hazır. **Bu günden sonra yeni özellik eklenmez** |
 | 22 Ara Salı | Hata vakaları, Results, Discussion, Conclusion, Abstract ve slaytlar bitti; canlı demo (yetiştiyse) ve yedeği denendi; prova yapıldı; `report.pdf`, `presentation.pdf` hazır; zip yüklendi |
-| 23 Ara Çarşamba | Sunum |
+| 23 Ara Çarşamba | Son okuma, prova; zip 23:59'dan önce yüklenir |
+| 24 Ara Perşembe | Sunum |
 
 ## 3. Sistem akışı
 
@@ -208,7 +209,7 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
 - `{split}_meta.json`: `images`, `gt_boxes` (recall paydası), `covered`, `small`,
   `small_covered` ve hesabın ayarları.
 
-### 5.2 Aşama 2a: `src/dip_features.py` (var, 28 özellik)
+### 5.2 Aşama 2a: `src/dip_features.py` (var, 28 özellik + `src/features/` modülleri = 35)
 
 28 özellik bu dosyada, tek fonksiyondadır (`extract_roi_dip_features`). Yeni gruplar
 `src/features/` altına ayrı dosyalar olarak eklenir; iskeleti kuruldu
@@ -270,6 +271,9 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
   satır eklenir: `verifier_main` (ana model, kendi eşiğiyle) ve `cascade`. Dosyadaki eşik ya
   da F1 modelin meta dosyasıyla uyuşmuyorsa (model sonradan yeniden eğitilmiş) iki satır da
   atlanır ve konsola yazılır. `cascade` eşik taramasına girmez; iki eşiği zaten sabittir.
+- **Ufuk kuralı** (K25): `rule_horizon` satırı; taramada YOLO eşiği değişir, kural sabit kalır.
+- **Eşik taraması** (`pr_sweep.csv`): 0.02'lik ızgara ve yöntemin kendi skorlarının %1'lik
+  dilimleri; aynı recall'da karşılaştırma için sık olmalıdır.
 - **FIgLib'de zamana göre alarm oranı** (#18, K21): tutuşmadan önceki kareler (hepsi yanlış
   alarm) ve tutuşmadan sonra (0, 5], (5, 10], (10, 20], (20, 40] dakikalık dilimler.
 - **Aday kapsaması**: test kutularının adaylarda yakalanan payı (recall tavanı) ve Aşama 2'ye
@@ -404,11 +408,17 @@ Bilinen zor durumlar, görsel kontrolde özellikle bakılacak:
 
 Projenin ana fikri: duman yerden yükselir, bulut ufkun üstünde serbest durur.
 
-- Her sütunda gökyüzü maskesinin alt sınırı ufuk profilini verir; medyan filtreyle
-  yumuşatılır. Profil görüntü başına bir kez hesaplanır ve `cache`'te saklanır.
+Durum: kod var (#40; 22.12.2026'da düzeltildi, K24).
+
+- Her sütunda gökyüzü maskesinin **en alttaki** pikseli ufku verir (alttan tarama; yukarıdan
+  tarama bulut ve yazı deliklerinde takılıyordu). Çizgi, pikseller Otsu eşiğinin parlak
+  tarafında kaldıkça aşağı devam eder; ufka yakın dokulu bulutlar böyle geçilir. Medyan
+  filtreyle yumuşatılır. Profil görüntü başına bir kez hesaplanır ve `cache`'te saklanır.
+- 27 elle işaretlenmiş karede ortanca hata görüntü yüksekliğinin yaklaşık %1'i; ayrıntı ve
+  sınırlar [docs/kaynak-notlari.md](docs/kaynak-notlari.md) bölüm 1'de.
 - Özellikler: `bottom_to_horizon` (kutunun alt kenarı ile o sütunlardaki ufuk arasındaki
   fark, görüntü yüksekliğine bölünmüş; pozitif = ufkun altına iniyor), `touches_ground`
-  (0/1), `above_horizon_ratio` (kutunun ufkun üstünde kalan oranı).
+  (0/1; kutunun altı ufkun en fazla %1 üstünde bitiyorsa da 1), `above_horizon_ratio` (kutunun ufkun üstünde kalan oranı).
 - Görsel kontrol: ufuk çizgisi çizilmiş 20 örnek.
 
 Sınır: vadide araziye değen alçak bulut (örnek: `brison-127_2024-06-25`) bu özelliklerle tek
@@ -429,11 +439,12 @@ hesaplanıyor. He, Sun ve Tang'ın iletim tahmini tam görüntüde yapılır:
 ### 6.5 Histogram mesafeleri: `histogram.py` (#13)
 
 Şartnamedeki *histogram operations* başlığını karşılar. Soru: kutunun içi çevresinden ne
-kadar farklı?
+kadar farklı? Durum: kod var (22.12.2026).
 
 - Kutu ve çevre halkası için H-S histogramı ve gri histogram (`cv2.calcHist`, halka için
   maske ile), normalize edilmiş.
-- `cv2.compareHist`: `hist_bhatta_hs` (Bhattacharyya), `hist_chi2_gray` (ki-kare).
+- `cv2.compareHist`: `hist_bhatta_hs` (Bhattacharyya, 0–1), `hist_chi2_gray` (simetrik ki-kare,
+  `HISTCMP_CHISQR_ALT`, 0–4). H-S 30×32, gri 32 kutu.
 - Birim test: aynı bölge için mesafe ≈ 0, farklı renkte bölge için belirgin biçimde büyük.
 
 ### 6.6 CLAHE ön işleme: `src/preprocess.py` (#14)
@@ -456,9 +467,9 @@ panelinde (#22) kullanılıyor. `--clahe` özellik varyantı yapılmadı.
 |---|---|---|
 | 18 | Karışıklık matrisi ve kaynak kırılımı (kod var) | `evaluate.py`: görüntü düzeyinde karışıklık matrisi (dumanlı/dumansız × alarm var/yok) ve görüntü düzeyi P/R/F1, Pyro-SDIS, FIgLib ve toplam; FIgLib'de zamana göre alarm oranı; aday kapsaması (bölüm 5.4) |
 | 19 | Ablasyon (kod var) | `train_lgbm.py --ablation`: `with_conf`, `dip_only` ve her grup için `drop_<grup>` (YOLO güveni + o grup hariç her şey) ile `only_<grup>` (yalnız o grup, YOLO güveni yok). Tek tek: `--drop-group`, `--only-group`. Özellikler bir kez hesaplanır, yalnızca LightGBM yeniden eğitilir. `evaluate.py` `metrics/ablation_table.csv`'yi yazar: F1, recall, iki kaynakta yanlış alarm oranı ve `with_conf`'a göre fark. CLAHE açık/kapalı karşılaştırması #14'ün işidir |
-| 20 | PR eğrisi ve çalışma noktası | `yolo` ile doğrulayıcı tek grafikte. Sunumun ana sayısı: sabit recall'da (ör. 0.90) yanlış alarm oranı farkı |
-| 21 | Özellik önemi ve SHAP | Gain önemi (ilk 15). SHAP: `model.predict(X, pred_contrib=True)`; ek kütüphane gerekmez |
-| 22 | Görselleştirme (kod var) | `src/visualize.py`. `--predictions N`: test'ten N sahne; solda ayarlı YOLO (mavi), sağda YOLO + doğrulayıcı (kabul yeşil, ret kırmızı), gerçek kutu sarı. Sahneler dört kümeden seçilir: elenen yanlış alarm, kabul edilen duman, elenen duman, geçen yanlış alarm. `--dip-panel-auto N` ya da `--dip-panel <yol> --box x1 y1 x2 y2`: bir adayın DIP adımları (girdi, kırpıntı, HSV doygunluk, Sobel, dark channel, CLAHE; `haze.py`, `sky.py`, `horizon.py` varsa iletim haritası ile gökyüzü maskesi ve ufuk). Doğrulayıcı `main_verifier.json`'daki ana model ve kademeli karardır; dosya yoksa `with_conf`. `predict_image` tek görselde bütün akışı çalıştırır, demo (#30) bunu kullanır |
+| 20 | PR eğrisi ve çalışma noktası (kod var) | `src/plots.py`: `pr_curve.png`, `far_vs_recall.png` (YOLO, ana doğrulayıcı, yalnız DIP, ufuk kuralı; kademeli karar tek nokta), `operating_points.csv`. Hedef recall'lar 0.40, 0.50, 0.60 (kapsama 0.634 tavan olduğu için 0.90 seçilemez) ve kademeli kararın recall'u. Eğri kuralları: docs/kaynak-notlari.md bölüm 3 |
+| 21 | Özellik önemi ve SHAP (kod var) | `src/plots.py`: gain (ilk 15), ortalama mutlak SHAP (özellik ve grup), `shap_mean_abs_<etiket>.csv` (yön sütunuyla). Ana doğrulayıcı, `with_conf` ve `dip_only` için; ek kütüphane yok (`pred_contrib=True`) |
+| 22 | Görselleştirme (kod var) | `src/visualize.py`. `--predictions N`: test'ten N sahne; solda ayarlı YOLO (mavi), sağda YOLO + doğrulayıcı (kabul yeşil, ret kırmızı), gerçek kutu sarı. Sahneler dört kümeden seçilir: elenen yanlış alarm, kabul edilen duman, elenen duman, geçen yanlış alarm. `--dip-panel-auto N` ya da `--dip-panel <yol> --box x1 y1 x2 y2`: bir adayın DIP adımları (girdi, kırpıntı, HSV doygunluk, Sobel, dark channel, CLAHE; `haze.py`, `sky.py`, `horizon.py`, `histogram.py` varsa iletim haritası, gökyüzü maskesi ve ufuk, kutu ile halkanın gri histogramı). Doğrulayıcı `main_verifier.json`'daki ana model ve kademeli karardır; dosya yoksa `with_conf`. `predict_image` tek görselde bütün akışı çalıştırır, demo (#30) bunu kullanır |
 | 23 | Hata vakaları | En kötü 12 yanlış alarm ve 12 kaçırılan duman; kategoriler (alçak bulut, sis/pus, toz, güneş parlaması, uzak/küçük duman, gece) ve sayıları |
 
 Figürler `outputs/figures/` altına, tek komutla yeniden üretilebilir biçimde yazılır.
@@ -488,7 +499,9 @@ her aday için kabul/ret kararı gösterilir. Aynı sahnelerin hazır görseller
 video) yedek olarak slaytlarda durur; demo sunum anında takılırsa ya da yetişmezse sunum
 yedekle devam eder. Demo, sunum bilgisayarında internetsiz çalışan bir pencere
 uygulamasıdır (K19): kullanıcı bir fotoğraf seçer, uygulama adayları ve her birinin
-"duman / yanlış alarm" kararını olasılığıyla gösterir. Karar `visualize.predict_image`
+"duman / yanlış alarm" kararını olasılığıyla gösterir. Bir kutuya ya da tablodaki satırına
+tıklanınca "neden?" penceresi açılır: o kutunun DIP adımları ve kararı en çok iten özellikler
+(SHAP). Karar `visualize.predict_image`
 ile verilir, yani rapordaki figürlerle aynı koddur.
 
 Durum (22.12.2026): kod var (`src/demo.py`, `tests/test_demo.py`). Sunum bilgisayarında
@@ -606,6 +619,8 @@ Bu kararlar ekipçe konuşulmadan değiştirilmez.
 | K21 | FIgLib'de tespit, tutuşmadan sonraki dakikaya göre dilimlenerek de raporlanır (21.12.2026, A6) | İlk dakikalarda duman çoğu karede görünmüyor; tek bir oran yanıltıcı olur. Tutuşma öncesi karelerin alarm oranı aynı tabloda yanlış alarm referansıdır |
 | K22 | Ana doğrulayıcı elle seçilmez: `--ablation`'daki `with_conf` ve `drop_<grup>` modellerinden kat dışı kutu düzeyi F1'i en yüksek olan (22.12.2026) | 21.12 ablasyonunda `drop_geometry` hem AUC'de hem F1'de `with_conf`'u geçti. Seçimi test sonucuna bakarak yapmak test'i ayar verisine çevirir; kural yalnızca `lgbm_train`'i kullanır ve rapordaki bütün modellere aynı uygulanır |
 | K23 | Raporun ana yöntemi kademeli karardır: `yolo_conf ≥ t_conf` ya da `p ≥ t_prob` ise tut (22.12.2026) | 21.12 koşusunda doğrulayıcının AUC'si (0.72) YOLO güveninin tek başına AUC'sinin (0.76) altında kaldı; adayları baştan sıralamak YOLO'nun bildiğini bozuyor. Kademeli kural YOLO'nun emin kararlarına dokunmaz, doğrulayıcıyı yalnızca düşük güvenli adaylarda kullanır. Doğrulayıcı hiçbir şey katmıyorsa kural ayarlı YOLO'ya iner, yani ondan kötü olamaz (`lgbm_train`'de). İkinci aşamanın düşük güvenli tespitleri yeniden değerlendirmesi literatürde de kullanılan bir yapıdır (#16) |
+| K24 | Ufuk alttan taranır ve parlak bölge boyunca aşağı uzatılır; `touches_ground` payı iki yönlüdür (22.12.2026) | Yukarıdan tarama dokulu bulutta, FIgLib tarih yazısında ve anten direğinde duruyordu; bulut "zemine değiyor" sayılıyordu. Tasarım kararı test dışındaki 9 karede verildi, 18 karede kontrol edildi (docs/kaynak-notlari.md bölüm 1). Gökyüzü maskesi (`sky.py`) değişmedi |
+| K25 | Tabloya öğrenmesiz bir satır eklenir: `rule_horizon` = ayarlı YOLO + "alt kenarı ufkun üstünde kalan kutuyu at" (22.12.2026, #35) | "Makine öğrenmesi basit bir kurala ne katıyor?" sorusunun cevabı. Kural elle yazılmıştır ve ayarlanan bir eşiği yoktur; ufuk bulunamazsa YOLO'ya uyar |
 
 ## 10. Açık kararlar
 

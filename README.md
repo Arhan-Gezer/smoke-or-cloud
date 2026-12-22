@@ -25,12 +25,14 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 | Splits by tower (`splits/manifest.csv`, 16,292 images, 26 Pyro-SDIS towers; all of FIgLib in `test`) | committed, last changed on 20.12.2026 (see Splits); do not regenerate |
 | Stage 1: YOLO training and candidate extraction (prints candidate coverage) | trained on 21.12.2026 with the corrected split; results in `docs/deneyler.md` |
 | Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below); threshold chosen by box-level F1 like the YOLO baseline (21.12.2026) |
-| Extra feature groups (`src/features/`) | skeleton in place; sky, horizon, transmission, histogram features are GitHub issues #10–#13 |
+| Extra feature groups (`src/features/`) | sky mask, horizon and ground contact, box-vs-ring histogram distances: done (7 features, #10, #11, #13); transmission map: issue #12 |
 | Evaluation against a tuned YOLO baseline | rewritten; image-level confusion per source, FIgLib by minutes after ignition, ablation table (#18, #19) |
 | Main verifier and cascade | `--ablation` picks the main verifier by out-of-fold box F1 and tunes the cascade "keep if YOLO is sure or the verifier says smoke" (DESIGN.md K22, K23) |
 | Figures: predictions side by side, DIP step panels | done (`src/visualize.py`, #22); CLAHE helper only (#14) |
 | Live demo window | done (`src/demo.py`, #30); runs offline on a laptop with the files in `outputs/models/` |
-| PR curves, feature importance, failure cases | planned, GitHub issues #20, #21, #23 |
+| Curves, same-recall comparison, gain and SHAP importance | done (`src/plots.py`, #20, #21) |
+| Rule baseline (no learning): reject boxes above the horizon | done (`rule_horizon` row in `evaluate.py`, #35) |
+| Failure cases | planned, GitHub issue #23 |
 | Report figures | next step |
 
 ## Repository layout
@@ -40,14 +42,15 @@ src/                  pipeline code (run with plain python, no notebook needed)
   config.py           paths (from environment variables) and parameters
   boxes.py            IoU and YOLO label helpers
   yolo_detector.py    Stage 1: train YOLO, extract candidate boxes
-  dip_features.py     Stage 2a: classical features per candidate (28 features + modules below)
+  dip_features.py     Stage 2a: classical features per candidate (28 features + modules below = 35)
   features/           extra feature groups, one file per group; picked up automatically
     common.py         shared helpers (dark channel, ring around a box, per-image cache)
   train_lgbm.py       Stage 2b: LightGBM verifier (grouped cross-validation), main verifier, cascade
   evaluate.py         test-set comparison, PR sweep
   preprocess.py       CLAHE
   visualize.py        report figures; predict_image() runs the whole pipeline on one image
-  demo.py             live demo window (tkinter): pick a photo, see each candidate's decision
+  plots.py            PR and false-alarm curves, operating points, gain and SHAP importance
+  demo.py             live demo window (tkinter): pick a photo, see each candidate's decision, click for why
 scripts/
   download_pyro_sdis.py
   download_figlib.py
@@ -56,6 +59,7 @@ scripts/
 splits/manifest.csv   which image is in which split (committed once created)
 notebooks/colab_runner.ipynb   thin runner for Colab
 docs/deneyler.md      experiment log: every number in the report comes from here
+docs/kaynak-notlari.md  sources behind the design choices and our own small checks
 tests/                pytest, runs without data or GPU
 ```
 
@@ -123,7 +127,9 @@ python src/train_lgbm.py                      # Stage 2b, with yolo_conf
 python src/train_lgbm.py --no-yolo-conf       # Stage 2b, classical features only
 python src/train_lgbm.py --ablation           # every feature group in / out, then the main verifier and cascade
 python src/evaluate.py
+python src/plots.py                          # curves, operating points, importance, SHAP
 python src/visualize.py --predictions 12 --dip-panel-auto 4   # figures/predictions, figures/dip_panel
+python scripts/horizon_check.py              # horizon accuracy on 27 hand-annotated frames
 ```
 
 Live demo on a laptop (no internet needed once the models are copied into `outputs/models/`):
