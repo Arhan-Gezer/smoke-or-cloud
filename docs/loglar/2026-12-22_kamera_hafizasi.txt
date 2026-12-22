@@ -1,0 +1,36 @@
+FIgLib sites {'held_out': 16, 'tuning': 17}, sequences {'held_out': 107, 'tuning': 92}; the first 3 frames of each only fill the memory
+    half      method  threshold  false_frames  false_sequences  smoke_frames  found_5min  found_10min  found_20min  found_40min
+  tuning  yolo_tuned       0.32         0.129            0.261         0.473       0.435        0.663        0.761        0.848
+  tuning   yolo_hold       0.32         0.166            0.261         0.556       0.467        0.674        0.761        0.848
+  tuning      memory       0.18         0.051            0.261         0.168       0.413        0.696        0.783        0.870
+  tuning memory_hold       0.18         0.086            0.261         0.534       0.435        0.717        0.804        0.870
+held_out  yolo_tuned       0.32         0.184            0.377         0.476       0.514        0.673        0.766        0.813
+held_out   yolo_hold       0.32         0.226            0.377         0.553       0.542        0.673        0.766        0.813
+held_out      memory       0.18         0.055            0.274         0.157       0.421        0.607        0.710        0.850
+held_out memory_hold       0.18         0.091            0.274         0.466       0.458        0.645        0.720        0.860
+
+Held-out sites, difference to yolo_tuned with 95 % intervals over whole sites:
+     method          metric  value   low  high   diff  diff_low  diff_high clear
+  yolo_hold    false_frames  0.226 0.129 0.317  0.042     0.023      0.065  True
+  yolo_hold false_sequences  0.377 0.286 0.455  0.000     0.000      0.000 False
+  yolo_hold    smoke_frames  0.553 0.458 0.615  0.077     0.058      0.096  True
+  yolo_hold      found_5min  0.542 0.426 0.638  0.028     0.000      0.057 False
+  yolo_hold     found_10min  0.673 0.564 0.748  0.000     0.000      0.000 False
+  yolo_hold     found_20min  0.766 0.658 0.838  0.000     0.000      0.000 False
+  yolo_hold     found_40min  0.813 0.724 0.876  0.000     0.000      0.000 False
+     memory    false_frames  0.055 0.040 0.073 -0.130    -0.212     -0.045  True
+     memory false_sequences  0.274 0.196 0.342 -0.104    -0.204     -0.011  True
+     memory    smoke_frames  0.157 0.132 0.179 -0.319    -0.378     -0.243  True
+     memory      found_5min  0.421 0.333 0.484 -0.093    -0.177      0.011 False
+     memory     found_10min  0.607 0.490 0.690 -0.065    -0.139      0.013 False
+     memory     found_20min  0.710 0.583 0.798 -0.056    -0.123      0.008 False
+     memory     found_40min  0.850 0.768 0.922  0.037    -0.029      0.110 False
+memory_hold    false_frames  0.091 0.059 0.120 -0.093    -0.165     -0.017  True
+memory_hold false_sequences  0.274 0.196 0.342 -0.104    -0.204     -0.011  True
+memory_hold    smoke_frames  0.466 0.385 0.533 -0.010    -0.070      0.050 False
+memory_hold      found_5min  0.458 0.378 0.520 -0.056    -0.152      0.063 False
+memory_hold     found_10min  0.645 0.537 0.726 -0.028    -0.103      0.058 False
+memory_hold     found_20min  0.720 0.598 0.804 -0.047    -0.108      0.014 False
+memory_hold     found_40min  0.860 0.786 0.927  0.047    -0.016      0.116 False
+figure -> outputs/figures/memory_curve.png
+figure -> outputs/figures/memory_timeline.png
