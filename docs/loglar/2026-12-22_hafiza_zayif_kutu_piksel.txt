@@ -1,0 +1,101 @@
+FIgLib sites {'held_out': 16, 'tuning': 17}, sequences {'held_out': 107, 'tuning': 92}; the first 3 frames of each only fill the memory
+    half setting      method  threshold  false_frames  false_sequences  smoke_frames  found_5min  found_10min  found_20min  found_40min
+  tuning as_yolo  yolo_tuned       0.32         0.129            0.261         0.473       0.435        0.663        0.761        0.848
+  tuning as_yolo   yolo_hold       0.32         0.166            0.261         0.556       0.467        0.674        0.761        0.848
+  tuning as_yolo      memory       0.18         0.051            0.261         0.168       0.413        0.696        0.783        0.870
+  tuning as_yolo memory_hold       0.18         0.086            0.261         0.534       0.435        0.717        0.804        0.870
+  tuning as_yolo memory_weak       0.16         0.083            0.239         0.575       0.457        0.739        0.783        0.870
+  tuning as_yolo memory_full       0.01         0.120            0.250         0.596       0.478        0.707        0.772        0.870
+  tuning  budget  yolo_tuned       0.58         0.046            0.087         0.249       0.250        0.380        0.511        0.609
+  tuning  budget   yolo_hold       0.58         0.067            0.087         0.385       0.261        0.380        0.511        0.609
+  tuning  budget      memory       0.29         0.016            0.098         0.088       0.337        0.565        0.620        0.685
+  tuning  budget memory_hold       0.29         0.030            0.098         0.416       0.348        0.576        0.620        0.685
+  tuning  budget memory_weak       0.27         0.037            0.098         0.453       0.370        0.587        0.641        0.696
+  tuning  budget memory_full       0.18         0.038            0.098         0.518       0.391        0.652        0.717        0.815
+held_out as_yolo  yolo_tuned       0.32         0.184            0.377         0.476       0.514        0.673        0.766        0.813
+held_out as_yolo   yolo_hold       0.32         0.226            0.377         0.553       0.542        0.673        0.766        0.813
+held_out as_yolo      memory       0.18         0.055            0.274         0.157       0.421        0.607        0.710        0.850
+held_out as_yolo memory_hold       0.18         0.091            0.274         0.466       0.458        0.645        0.720        0.860
+held_out as_yolo memory_weak       0.16         0.082            0.208         0.491       0.439        0.626        0.720        0.822
+held_out as_yolo memory_full       0.01         0.098            0.217         0.519       0.458        0.617        0.729        0.804
+held_out  budget  yolo_tuned       0.58         0.048            0.094         0.234       0.206        0.355        0.561        0.598
+held_out  budget   yolo_hold       0.58         0.075            0.094         0.376       0.234        0.374        0.570        0.607
+held_out  budget      memory       0.29         0.018            0.113         0.088       0.346        0.505        0.636        0.738
+held_out  budget memory_hold       0.29         0.033            0.113         0.382       0.355        0.514        0.636        0.738
+held_out  budget memory_weak       0.27         0.035            0.132         0.414       0.364        0.514        0.636        0.710
+held_out  budget memory_full       0.18         0.044            0.104         0.451       0.383        0.579        0.664        0.766
+
+Held-out sites, difference to YOLO in the same setting, 95 % intervals over whole sites:
+setting      method          metric  value   diff  diff_low  diff_high clear
+as_yolo   yolo_hold    false_frames  0.226  0.042     0.023      0.065  True
+as_yolo   yolo_hold false_sequences  0.377  0.000     0.000      0.000 False
+as_yolo   yolo_hold    smoke_frames  0.553  0.077     0.058      0.096  True
+as_yolo   yolo_hold      found_5min  0.542  0.028     0.000      0.057 False
+as_yolo   yolo_hold     found_10min  0.673  0.000     0.000      0.000 False
+as_yolo   yolo_hold     found_20min  0.766  0.000     0.000      0.000 False
+as_yolo   yolo_hold     found_40min  0.813  0.000     0.000      0.000 False
+as_yolo      memory    false_frames  0.055 -0.130    -0.212     -0.045  True
+as_yolo      memory false_sequences  0.274 -0.104    -0.204     -0.011  True
+as_yolo      memory    smoke_frames  0.157 -0.319    -0.378     -0.243  True
+as_yolo      memory      found_5min  0.421 -0.093    -0.177      0.011 False
+as_yolo      memory     found_10min  0.607 -0.065    -0.139      0.013 False
+as_yolo      memory     found_20min  0.710 -0.056    -0.123      0.008 False
+as_yolo      memory     found_40min  0.850  0.037    -0.029      0.110 False
+as_yolo memory_hold    false_frames  0.091 -0.093    -0.165     -0.017  True
+as_yolo memory_hold false_sequences  0.274 -0.104    -0.204     -0.011  True
+as_yolo memory_hold    smoke_frames  0.466 -0.010    -0.070      0.050 False
+as_yolo memory_hold      found_5min  0.458 -0.056    -0.152      0.063 False
+as_yolo memory_hold     found_10min  0.645 -0.028    -0.103      0.058 False
+as_yolo memory_hold     found_20min  0.720 -0.047    -0.108      0.014 False
+as_yolo memory_hold     found_40min  0.860  0.047    -0.016      0.116 False
+as_yolo memory_weak    false_frames  0.082 -0.102    -0.179     -0.023  True
+as_yolo memory_weak false_sequences  0.208 -0.170    -0.267     -0.077  True
+as_yolo memory_weak    smoke_frames  0.491  0.015    -0.038      0.065 False
+as_yolo memory_weak      found_5min  0.439 -0.075    -0.162      0.011 False
+as_yolo memory_weak     found_10min  0.626 -0.047    -0.125      0.031 False
+as_yolo memory_weak     found_20min  0.720 -0.047    -0.102      0.008 False
+as_yolo memory_weak     found_40min  0.822  0.009    -0.054      0.085 False
+as_yolo memory_full    false_frames  0.098 -0.086    -0.136     -0.032  True
+as_yolo memory_full false_sequences  0.217 -0.160    -0.224     -0.090  True
+as_yolo memory_full    smoke_frames  0.519  0.043     0.000      0.091 False
+as_yolo memory_full      found_5min  0.458 -0.056    -0.130      0.045 False
+as_yolo memory_full     found_10min  0.617 -0.056    -0.118      0.020 False
+as_yolo memory_full     found_20min  0.729 -0.037    -0.100      0.037 False
+as_yolo memory_full     found_40min  0.804 -0.009    -0.077      0.060 False
+ budget   yolo_hold    false_frames  0.075  0.027     0.000      0.057 False
+ budget   yolo_hold false_sequences  0.094  0.000     0.000      0.000 False
+ budget   yolo_hold    smoke_frames  0.376  0.142     0.099      0.180  True
+ budget   yolo_hold      found_5min  0.234  0.028     0.000      0.067 False
+ budget   yolo_hold     found_10min  0.374  0.019     0.000      0.058 False
+ budget   yolo_hold     found_20min  0.570  0.009     0.000      0.029 False
+ budget   yolo_hold     found_40min  0.607  0.009     0.000      0.029 False
+ budget      memory    false_frames  0.018 -0.030    -0.079      0.014 False
+ budget      memory false_sequences  0.113  0.019    -0.056      0.093 False
+ budget      memory    smoke_frames  0.088 -0.146    -0.192     -0.089  True
+ budget      memory      found_5min  0.346  0.140     0.045      0.229  True
+ budget      memory     found_10min  0.505  0.150     0.067      0.239  True
+ budget      memory     found_20min  0.636  0.075     0.010      0.157  True
+ budget      memory     found_40min  0.738  0.140     0.054      0.238  True
+ budget memory_hold    false_frames  0.033 -0.015    -0.055      0.021 False
+ budget memory_hold false_sequences  0.113  0.019    -0.056      0.093 False
+ budget memory_hold    smoke_frames  0.382  0.148     0.094      0.193  True
+ budget memory_hold      found_5min  0.355  0.150     0.053      0.234  True
+ budget memory_hold     found_10min  0.514  0.159     0.072      0.244  True
+ budget memory_hold     found_20min  0.636  0.075     0.010      0.157  True
+ budget memory_hold     found_40min  0.738  0.140     0.054      0.238  True
+ budget memory_weak    false_frames  0.035 -0.012    -0.062      0.033 False
+ budget memory_weak false_sequences  0.132  0.038    -0.047      0.132 False
+ budget memory_weak    smoke_frames  0.414  0.180     0.132      0.219  True
+ budget memory_weak      found_5min  0.364  0.159     0.061      0.250  True
+ budget memory_weak     found_10min  0.514  0.159     0.080      0.243  True
+ budget memory_weak     found_20min  0.636  0.075     0.019      0.147  True
+ budget memory_weak     found_40min  0.710  0.112     0.024      0.214  True
+ budget memory_full    false_frames  0.044 -0.004    -0.045      0.035 False
+ budget memory_full false_sequences  0.104  0.009    -0.065      0.088 False
+ budget memory_full    smoke_frames  0.451  0.217     0.174      0.258  True
+ budget memory_full      found_5min  0.383  0.178     0.086      0.264  True
+ budget memory_full     found_10min  0.579  0.224     0.156      0.310  True
+ budget memory_full     found_20min  0.664  0.103     0.032      0.198  True
+ budget memory_full     found_40min  0.766  0.168     0.079      0.279  True
+figure -> outputs/figures/memory_curve.png
+figure -> outputs/figures/memory_timeline.png

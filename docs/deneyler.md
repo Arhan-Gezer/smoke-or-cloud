@@ -17,6 +17,35 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
 
 ## Kayıtlar
 
+### 2026-12-22 gece · Hafıza: zayıf kutular ve piksel değişimi (#37, K29)
+- **Durum:** geçerli, ama son sayılar değil: 1024 piksellik YOLO gelince yeniden ölçülecek.
+- **Commit:** `ozellik/piksel-degisimi` dalı; YOLO 2026-12-21 koşusundan
+- **Komut:** `python src/memory.py`. Zayıf kutular Colab'de (işlemci), piksel değişimi kayıtlı 160×160 kırpıntılardan
+  hesaplandı; bundan sonra `--collect` ikisini de üretir.
+- **Tam çıktı:** [loglar/2026-12-22_hafiza_zayif_kutu_piksel.txt](loglar/2026-12-22_hafiza_zayif_kutu_piksel.txt)
+- **Sonuç:** (sınama siteleri: 16 site, 107 yangın; `budget`: yanlış alarm veren dizi en çok %10, eşikler ayar sitelerinden)
+  ```
+  yöntem          eşik   yanlış alarmlı dizi   yanlış alarmlı kare   sonra alarm veren kare   10 dk   40 dk
+  yolo_tuned      0.58                 0.094                 0.048                    0.234   0.355   0.598
+  memory_hold     0.29                 0.113                 0.033                    0.382   0.514   0.738
+  memory_weak     0.27                 0.132                 0.035                    0.414   0.514   0.710
+  memory_full     0.18                 0.104                 0.044                    0.451   0.579   0.766
+
+  memory_full - yolo_tuned, siteler çekilerek %95 aralık
+    yanlış alarmlı dizi      +0.009 [-0.065, +0.088]   fark belirsiz
+    10 dakikada bulunan      +0.224 [+0.156, +0.310]   sıfırdan ayrılıyor
+    40 dakikada bulunan      +0.168 [+0.079, +0.279]   sıfırdan ayrılıyor
+  ```
+- **Yorum:**
+  - Aynı yanlış alarm düzeyinde 10 dakikada bulunan yangın %35.5'ten %57.9'a çıkıyor.
+  - Farkın tam büyüklüğü YOLO noktasının yerine duyarlı: YOLO eğrisi bu bölgede dik, dizi payı %10.4 olunca
+    10 dakikada bulunan %43'e kadar çıkıyor. Raporda eğri de gösterilecek.
+  - `as_yolo` ayarında (daha çok yanlış alarm) piksel şartı ek kazanç vermiyor; kazanç sıkı eşiklerde.
+  - Opaklık artışı ayırt etmedi, öğrenen küçük modeller basit kuralı geçemedi (ikisi de ayar sitelerinde ölçüldü).
+  - Bilinen zayıflık: YOLO büyüyen dumanda güvenini kaybederse alarm düşüyor ve hafıza dumanı "eski" sayıyor
+    (20241007_Posta3Fire, 33. dakika; alarm 9. dakikada başlamıştı). Alarmı bir iki kare boşlukta da açık tutmak ayar
+    sitelerinde ölçüldü: ilk alarm süreleri değişmedi, yanlış alarmlı kare biraz arttı; eklenmedi.
+
 ### 2026-12-22 akşam · Kamera hafızası (#37, K28)
 - **Durum:** geçerli. CNN doğrulayıcı (#36) ya da 1280 girdi eklenirse adaylar değişir ve yeniden koşulur.
 - **Commit:** `ozellik/kamera-hafizasi` dalı; girdi bir alttaki koşunun `test_predictions.csv` dosyası

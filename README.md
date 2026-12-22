@@ -34,7 +34,7 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 | Rule baseline (no learning): reject boxes above the horizon | done (`rule_horizon` row in `evaluate.py`, #35) |
 | Failure cases and where the errors come from | done (`src/failures.py`, #23); categories are filled in by hand |
 | 95 % intervals by tower, paired against the baseline | done (`src/uncertainty.py`) |
-| Camera memory: no alarm for what already stood there in the last frames | done (`src/memory.py`, #37, DESIGN.md K28); measured on the FIgLib sequences |
+| Camera memory: no alarm for what already stood there in the last frames; weak boxes are remembered, and an alarm needs a real pixel change | done (`src/memory.py`, `src/motion.py`, #37, DESIGN.md K28, K29); measured on the FIgLib sequences |
 | Report and slides | drafts in `docs/report/` and `docs/slides/` |
 
 ## Results
@@ -87,6 +87,7 @@ src/                  pipeline code (run with plain python, no notebook needed)
   failures.py         failure galleries, error sources (Stage 1 or 2)
   uncertainty.py      confidence intervals by tower, per-tower table
   memory.py           camera memory: the same place in the last frames (FIgLib sequences)
+  motion.py           frame registration and subtraction: did this place really change?
   demo.py             live demo window (tkinter): pick a photo, see each candidate's decision, click for why
 scripts/
   download_pyro_sdis.py
@@ -169,7 +170,8 @@ python src/plots.py                          # curves, operating points, importa
 python src/visualize.py --predictions 12 --dip-panel-auto 4   # figures/predictions, figures/dip_panel
 python src/failures.py                       # failure galleries; fill in category in metrics/failure_cases.csv
 python src/uncertainty.py                    # confidence intervals by tower
-python src/memory.py                         # camera memory on the FIgLib sequences
+python src/memory.py --collect               # once per YOLO model: weak boxes and pixel change on the FIgLib frames
+python src/memory.py                         # camera memory: tuning, tables, figures
 python scripts/horizon_check.py              # horizon accuracy on 27 hand-annotated frames
 ```
 
@@ -178,6 +180,7 @@ Live demo on a laptop (no internet needed once the models are copied into `outpu
 ```bash
 python src/demo.py --check      # lists missing model files
 python src/demo.py              # photos from outputs/demo/; arrows: next/previous, space: YOLO alone
+python src/demo.py --sequence outputs/demo/sequences/<name>   # one FIgLib fire frame by frame: YOLO alone against our system
 ```
 
 ## Tests

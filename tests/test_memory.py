@@ -81,7 +81,7 @@ def test_hold_keeps_growing_smoke_and_not_the_hill():
 
 def test_no_alarm_while_the_memory_is_filling():
     f = mem.figlib_frames(images())
-    t = mem.add_memory(candidates(f, [(HILL, 0.6, -99, 99)]), f)
+    t = mem.add_memory(candidates(f, [(HILL, 0.6, -99, 99)]).assign(pixel_change=5.0), f)
     for method in mem.METHODS:
         assert not mem.decide(t, method, 0.1)[(t["position"] < mem.MEMORY_FRAMES).to_numpy()].any()
     with pytest.raises(ValueError):
@@ -118,11 +118,84 @@ def test_intervals_are_paired():
     assert not ci.loc[("memory_hold", "smoke_frames"), "clear"]
 
 
+def weak_table(boxes, change=2.0):
+    f = mem.figlib_frames(images())
+    c = candidates(f, boxes)
+    return f, mem.build_tables(f, c[c["yolo_conf"] >= 0.15], c.assign(pixel_change=change))["weak"]
+
+
+def test_weak_boxes_are_remembered_but_never_start_an_alarm():
+    f, t = weak_table([(HILL, 0.12, -99, -1), (HILL, 0.40, 1, 99), (SMOKE, 0.12, -99, 99)])
+    first = t[(t["x1"] == HILL[0]) & (t["yolo_conf"] == 0.40)].groupby("sequence")["novelty"].first()
+    assert first.round(6).eq(0.28).all()                    # 0.40 minus the weak box that stood there
+    on = mem.decide(t, "memory_weak", 0.05)
+    assert not on[(t["x1"] == SMOKE[0]).to_numpy()].any()   # 0.12 is new at first, but too weak to start
+
+
+def test_weak_boxes_keep_an_alarm_on_down_to_the_floor():
+    for weak, held in ((0.12, True), (0.07, False)):
+        f, t = weak_table([(SMOKE, 0.50, 4, 4), (SMOKE, weak, 8, 99)])
+        on = mem.decide(t, "memory_weak", 0.3)
+        assert on[(t["yolo_conf"] == 0.50).to_numpy()].all()
+        assert on[(t["yolo_conf"] == weak).to_numpy()].all() == held
+
+
+def test_an_alarm_needs_a_real_pixel_change():
+    for change, starts in ((2.0, True), (1.0, False), (np.nan, False)):
+        f, t = weak_table([(SMOKE, 0.50, 4, 99)], change)
+        assert mem.decide(t, "memory_weak", 0.3).any()
+        assert mem.decide(t, "memory_full", 0.3).any() == starts
+
+
+def test_pixel_change_is_asked_only_once_per_alarm():
+    f = mem.figlib_frames(images())
+    c = candidates(f, [(SMOKE, 0.50, 4, 99)]).assign(pixel_change=1.0)
+    c.loc[c["rel_path"].str.contains("p00240"), "pixel_change"] = 3.0      # the first frame with smoke
+    t = mem.build_tables(f, c, c)["weak"]
+    assert mem.decide(t, "memory_full", 0.3).all()
+
+
+class FakeYolo:
+    """Finds the bright rectangle: 0.5 when it is large, 0.08 when it is small."""
+    def predict(self, source, conf, **_):
+        import types
+        ys, xs = np.where(source[..., 0] > 200)
+        found = [] if not len(xs) else [[xs.min(), ys.min(), xs.max() + 1, ys.max() + 1]]
+        confs = [0.5 if len(xs) > 900 else 0.08] if found else []
+        def tensor(values):
+            return types.SimpleNamespace(cpu=lambda: types.SimpleNamespace(numpy=lambda: values))
+        return [types.SimpleNamespace(boxes=types.SimpleNamespace(
+            xyxy=tensor(np.array(found, dtype=float).reshape(-1, 4)), conf=tensor(np.array(confs, dtype=float))))]
+
+
+def test_collect_measures_change_only_where_an_alarm_may_start(tmp_path, monkeypatch):
+    import cv2
+    table = images(groups=("figlib/aa",), minutes=range(-8, 9, 4))
+    ground = cv2.resize(np.random.default_rng(0).integers(40, 140, (90, 160), dtype=np.uint8), (1280, 720))
+    for r in table[table["source"] == "figlib"].itertuples():
+        img = np.dstack([ground] * 3)
+        minute = mem.seconds_from_ignition(r.image_name) / 60
+        if minute > 0:
+            size = 40 if minute > 4 else 20
+            img[300:300 + size, 500:500 + size] = 240
+        path = tmp_path / r.rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(path), img, [cv2.IMWRITE_JPEG_QUALITY, 100])
+    monkeypatch.setattr(mem, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(mem, "FEATURES_DIR", tmp_path / "features")
+    monkeypatch.setattr(mem, "load_manifest", lambda split=None: table)
+    out = mem.collect(FakeYolo())
+    assert out["yolo_conf"].tolist() == [0.08, 0.5]
+    assert np.isnan(out["pixel_change"].iloc[0]) and out["pixel_change"].iloc[1] > mem.PIXEL_RATIO
+    assert len(pd.read_csv(tmp_path / "features" / mem.WEAK_FILE)) == 2
+
+
 def test_figures_are_written(tmp_path):
     f = mem.figlib_frames(images())
     t = mem.add_memory(candidates(f, [(HILL, 0.6, -99, 99), (SMOKE, 0.5, 4, 99)]), f)
     curve = pd.DataFrame([{"method": m, "threshold": th, **mem.measure(f, t, m, th, "held_out")}
-                          for m, *_ in mem.CURVES for th in (0.2, 0.4)])
+                          for m in ("yolo_tuned", "memory_hold") for th in (0.2, 0.4)])
     mem.plot_curve(curve, {"memory_hold": mem.measure(f, t, "memory_hold", 0.2, "held_out")}, tmp_path / "c.png")
-    mem.plot_timeline(f, t, {"a": mem.decide(t, "yolo_tuned", 0.32), "b": mem.decide(t, "memory_hold", 0.2)}, tmp_path / "t.png")
+    mem.plot_timeline(f, {"a": t.loc[mem.decide(t, "yolo_tuned", 0.32), "rel_path"],
+                          "b": t.loc[mem.decide(t, "memory_hold", 0.2), "rel_path"]}, tmp_path / "t.png")
     assert (tmp_path / "c.png").stat().st_size > 5000 and (tmp_path / "t.png").stat().st_size > 5000
