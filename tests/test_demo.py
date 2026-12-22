@@ -4,8 +4,12 @@ import json
 import cv2
 import numpy as np
 import pandas as pd
+import pytest
 
 import demo
+import memory
+import motion
+from config import YOLO_IMG_SIZE
 from test_visualize import FakeModel, FakeYolo, scene
 
 
@@ -95,3 +99,152 @@ def test_reasons_text_says_who_decided():
     assert "not available" in lines[2][0]
     head, _ = demo.reasons_text(table.iloc[1], [], bundle)
     assert "rejected as cloud / haze" in head and "P(smoke)" not in head      # no probability for this box
+
+
+# --- sequence mode -----------------------------------------------------------------------------
+
+HILL, SMOKE = [40, 60, 80, 90], [300, 100, 340, 130]
+THRESHOLDS = {"ours": 0.18, "tuned": 0.32, "same_budget": 0.58}
+SECONDS = [-1500, -1260, -1020, -780, -540, -300, -60, 60, 300, 540]
+
+
+class FrameYolo:
+    """Another answer for every frame: a list of (box, confidence) per call."""
+    def __init__(self, per_frame):
+        self.answers, self.calls = iter(per_frame), []
+
+    def predict(self, **kwargs):
+        self.calls.append(kwargs)
+        found = next(self.answers)
+        # memory.boxes_with_change needs a boxes object, also an empty one, as Ultralytics gives it
+        return FakeYolo([b for b, _ in found] or [[0, 0, 1, 1]], [c for _, c in found] or [0.0]).predict()
+
+
+def write_sequence(folder, seconds=SECONDS, smoke_from=300):
+    """A still textured view (non-ASCII folder); a bright patch grows from `smoke_from` on."""
+    folder.mkdir()
+    base = cv2.resize(np.random.default_rng(0).integers(60, 160, (24, 40, 3), dtype=np.uint8), (400, 240),
+                      interpolation=cv2.INTER_CUBIC)
+    for s in seconds:
+        img = base.copy()
+        if s >= smoke_from:
+            img[102:128, 302:338] = 150 + (s - smoke_from) // 6
+        name = f"{1600000000 + s}_{'m' if s < 0 else 'p'}{abs(s):05d}.jpg"
+        cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 98])[1].tofile(str(folder / name))
+    return folder
+
+
+@pytest.fixture
+def played(tmp_path):
+    """A hill in every frame and smoke 5 and 9 minutes after ignition."""
+    frames = demo.sequence_frames(write_sequence(tmp_path / "dizi_görüntü"))
+    model = FrameYolo([[(HILL, 0.6)] for _ in range(8)] + [[(HILL, 0.6), (SMOKE, 0.5)], [(HILL, 0.6), (SMOKE, 0.12)]])
+    seen = []
+    tables = demo.analyse_sequence(frames, model, lambda done, total: seen.append((done, total)))
+    return frames, demo.sequence_decisions(tables, THRESHOLDS), model, seen
+
+
+def test_sequence_frames_are_in_time_order(tmp_path):
+    folder = write_sequence(tmp_path / "görüntü", [300, -60, -300, 0])
+    (folder / "photo.jpg").write_bytes(b"x")             # no time in the name: not a frame
+    frames = demo.sequence_frames(folder)
+    assert frames["minute"].tolist() == [-5, -1, 0, 5] and frames["position"].tolist() == [0, 1, 2, 3]
+    assert frames["has_smoke"].tolist() == [False, False, True, True]
+    assert demo.ignition_index(frames) == 2 and demo.ignition_index(frames.iloc[:2]) is None
+    with pytest.raises(ValueError, match="no FIgLib frames"):
+        demo.sequence_frames(tmp_path / "missing")
+
+
+def test_sequence_thresholds_come_from_memory_json(tmp_path):
+    path = tmp_path / "memory.json"
+    with pytest.raises(FileNotFoundError, match="memory.py"):
+        demo.sequence_thresholds(path)
+    info = {"thresholds": {"budget": {"memory_full": 0.21, "yolo_tuned": 0.55}, "as_yolo": {"yolo_tuned": 0.33, "memory_full": 0.02}}}
+    path.write_text(json.dumps(info))
+    assert demo.sequence_thresholds(path) == {"ours": 0.21, "tuned": 0.33, "same_budget": 0.55}
+    del info["thresholds"]["budget"]["memory_full"]      # memory.py ran without the weak boxes
+    path.write_text(json.dumps(info))
+    with pytest.raises(ValueError, match="--collect"):
+        demo.sequence_thresholds(path)
+
+
+def test_sequence_runs_yolo_once_per_frame_and_reports_progress(played):
+    frames, _, model, seen = played
+    assert len(model.calls) == len(frames) and seen == [(i, len(frames)) for i in range(1, len(frames) + 1)]
+    assert {c["imgsz"] for c in model.calls} == {YOLO_IMG_SIZE} and {c["conf"] for c in model.calls} == {memory.WEAK_CONF}
+
+
+def test_unreadable_frame_is_named(tmp_path):
+    folder = write_sequence(tmp_path / "s", [-60, 60])
+    (folder / "1600000060_p00060.jpg").write_bytes(b"not an image")
+    with pytest.raises(ValueError, match="p00060"):
+        demo.analyse_sequence(demo.sequence_frames(folder), FrameYolo([[], []]))
+
+
+def test_yolo_repeats_the_false_alarm_and_the_memory_does_not(played):
+    frames, decisions, _, _ = played
+    last = len(frames) - 1
+    assert demo.counts_until(frames, decisions["tuned"], last) == (4, 1.0)         # 7 quiet frames, 3 fill the memory
+    assert demo.counts_until(frames, decisions["same_budget"], last) == (4, 1.0)   # the hill is above 0.58 too
+    assert demo.counts_until(frames, decisions["ours"], last) == (0, 5.0)
+    assert demo.counts_until(frames, decisions["tuned"], 2) == (0, None)
+    assert demo.counts_until(frames, decisions["tuned"], 4) == (2, None)           # only up to the shown frame
+    assert demo.counts_until(frames, decisions["ours"], 7) == (0, None)
+
+
+def test_timeline_states(played):
+    frames, decisions, _, _ = played
+    assert demo.timeline_states(frames, decisions["tuned"]) == ["filling"] * 3 + ["false"] * 4 + ["found"] * 3
+    assert demo.timeline_states(frames, decisions["ours"]) == ["filling"] * 3 + ["quiet"] * 5 + ["found"] * 2
+
+
+def test_shown_boxes_and_the_box_for_the_change_window(played):
+    frames, decisions, _, _ = played
+    name = frames["rel_path"]
+    assert demo.shown_boxes(decisions["tuned"], name[0], ours=False).empty
+    assert demo.shown_boxes(decisions["ours"], name[0], ours=True)["alarm"].tolist() == [False]
+    held = demo.shown_boxes(decisions["ours"], name[9], ours=True)     # the weak box holds the alarm
+    assert held.set_index("yolo_conf")["alarm"].to_dict() == {0.6: False, 0.12: True}
+    weak = held.index[held["yolo_conf"] == 0.12][0]
+    assert demo.pick_box(held)["yolo_conf"] == 0.6 and demo.pick_box(held, weak)["yolo_conf"] == 0.12
+    assert demo.pick_box(held, selected=-1)["yolo_conf"] == 0.6 and demo.pick_box(held.iloc[:0]) is None
+
+
+@pytest.mark.parametrize("values, text", [
+    ({"position": 1}, "memory is filling"),
+    ({"memory": 0.7, "novelty": -0.1}, "seen before"),
+    ({"yolo_conf": 0.16, "novelty": 0.16}, "too weak"),
+    ({"yolo_conf": 0.12, "memory": 0.5, "novelty": -0.38}, "too weak"),
+    ({}, "no pixel change"),
+])
+def test_reason_for_no_alarm(values, text):
+    row = pd.Series({"position": 5, "yolo_conf": 0.6, "memory": 0.0, "novelty": 0.6, "pixel_change": 0.8} | values)
+    assert demo.no_alarm_reason(row, 0.18) == text
+
+
+def test_sequence_without_any_box(tmp_path):
+    frames = demo.sequence_frames(write_sequence(tmp_path / "s", SECONDS[-5:]))
+    decisions = demo.sequence_decisions(demo.analyse_sequence(frames, FrameYolo([[]] * 5)), THRESHOLDS)
+    for table in decisions.values():
+        assert demo.counts_until(frames, table, 4) == (0, None)
+        assert demo.timeline_states(frames, table) == ["filling"] * 3 + ["quiet"] * 2
+
+
+def test_sequence_texts():
+    assert demo.minute_text(-12.0) == "12 min before ignition" and demo.minute_text(5.0) == "5 min after ignition"
+    assert demo.minute_text(0) == "at ignition"
+    assert demo.counts_text(7, None) == "False alarms: 7     First alarm: none yet"
+    assert demo.counts_text(0, 5.0) == "False alarms: 0     First alarm: 5 min after ignition"
+
+
+def test_change_panel_shows_what_the_rule_measured(played):
+    frames, decisions, _, _ = played
+    images = [demo.read_image(p) for p in frames["path"]]
+    now, old, heat, ratio = demo.change_panel(images[8], images[5:8], tuple(SMOKE), size=320)
+    assert now.shape == old.shape == heat.shape == (320, 320, 3)
+    row = decisions["ours"].query("position == 8 and yolo_conf == 0.5").iloc[0]
+    assert ratio == pytest.approx(row["pixel_change"]) and ratio > memory.PIXEL_RATIO
+    inside, ring = motion.box_and_ring(SMOKE)
+    small = cv2.resize(heat, (motion.CROP, motion.CROP)).sum(axis=2)
+    assert small[inside].mean() > 2 * small[ring].mean()
+    assert demo.change_panel(images[0], [], tuple(SMOKE)) is None
