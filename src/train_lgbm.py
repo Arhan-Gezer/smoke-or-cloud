@@ -201,9 +201,30 @@ def cascade_search(df, oof, train_gt, conf_grid=None, prob_grid=None):
     return t_conf, t_prob, counts
 
 
+def equal_recall_threshold(df, oof, train_gt):
+    """Verifier threshold that finds as much smoke as the tuned YOLO, chosen on lgbm_train (K27).
+
+    The highest threshold whose out-of-fold box recall is still at least the recall of yolo_tuned
+    there. The cascade keeps every box YOLO is sure about, so it can only add boxes; this setting
+    may also reject them, which is what "fewer false alarms at the same recall" asks for.
+    Returns (threshold, counts, yolo_threshold, yolo_counts).
+    """
+    t_yolo, yolo = best_box_f1_threshold(df, df["yolo_conf"], train_gt, CASCADE_CONF_GRID)
+    prob = np.asarray(oof, dtype=float)
+    counter = BoxCounter(df, prob, train_gt)
+    best = (0.0, counter.counts(prob >= 0.0))   # keeping everything always reaches YOLO's recall
+    for t in THRESHOLD_GRID:
+        t = float(round(t, 2))
+        counts = counter.counts(prob >= t)
+        if counts["recall"] >= yolo["recall"]:
+            best = (t, counts)
+    return (*best, t_yolo, yolo)
+
+
 def write_main_verifier(main, oof, df, train_gt, candidates):
     """Tune the cascade on the main verifier's out-of-fold probabilities and save the choice."""
     t_conf, t_prob, counts = cascade_search(df, oof, train_gt)
+    t_equal, equal, t_yolo, yolo = equal_recall_threshold(df, oof, train_gt)
     info = {
         "tag": main["tag"],
         "rule": "best out-of-fold box-level F1 on lgbm_train among with_conf and drop_<group> (ties: AUC)",
@@ -214,6 +235,10 @@ def write_main_verifier(main, oof, df, train_gt, candidates):
         "cascade": {"t_conf": t_conf, "t_prob": t_prob, "rule": "keep if yolo_conf >= t_conf or prob >= t_prob",
                     "oof_box_precision": counts["precision"], "oof_box_recall": counts["recall"],
                     "oof_box_f1": counts["F1"]},
+        "equal_recall": {"threshold": t_equal, "rule": "highest threshold with the out-of-fold box recall of yolo_tuned",
+                         "yolo_threshold": t_yolo, "yolo_recall": yolo["recall"], "yolo_precision": yolo["precision"],
+                         "oof_box_precision": equal["precision"], "oof_box_recall": equal["recall"],
+                         "oof_box_f1": equal["F1"]},
     }
     (MODELS_DIR / MAIN_VERIFIER_FILE).write_text(json.dumps(info, indent=2))
     return info
@@ -249,6 +274,10 @@ def run_ablation(n_splits=5):
     print(f"\nMain verifier: {main['tag']} (out-of-fold box F1 {main['oof_box_f1']}, AUC {main['oof_roc_auc']})")
     print(f"Cascade: keep if yolo_conf >= {c['t_conf']} or prob >= {c['t_prob']} | out-of-fold box "
           f"P {c['oof_box_precision']} R {c['oof_box_recall']} F1 {c['oof_box_f1']}")
+    e = info["equal_recall"]
+    print(f"Equal recall: keep if prob >= {e['threshold']} | out-of-fold box P {e['oof_box_precision']} "
+          f"R {e['oof_box_recall']} F1 {e['oof_box_f1']} (yolo_tuned at {e['yolo_threshold']}: "
+          f"P {e['yolo_precision']} R {e['yolo_recall']})")
     return metas
 
 

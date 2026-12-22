@@ -496,6 +496,10 @@ def run_evaluation():
         score = np.where(keep, 1.0 + test["yolo_conf"].to_numpy(), 0.0)
         methods.append(("cascade", f"cascade ({tag}: conf>={c['t_conf']:.2f} or p>={c['t_prob']:.2f})",
                         score, 1.0))
+        if "equal_recall" in main:
+            t_equal = main["equal_recall"]["threshold"]
+            methods.append(("verifier_equal_recall", f"verifier_equal_recall ({tag}: p>={t_equal:.2f}, "
+                            "recall of yolo_tuned on lgbm_train)", probs, t_equal))
 
     rows, rows_by_key, sweep, confusion, by_time = [], {}, [], [], []
     for key, label, scores, threshold in methods:
@@ -506,8 +510,8 @@ def run_evaluation():
         rows_by_key[key] = row
         confusion += [{"method": key, **r} for r in image_confusion(kept, images)]
         by_time += [{"method": key, **r} for r in figlib_detection_by_time(kept, images)]
-        if key == "cascade":
-            continue  # its score is a 0/1 decision, a threshold sweep means nothing
+        if key in ("cascade", "verifier_equal_recall"):
+            continue  # a 0/1 decision, and a point on the curve of verifier_main: no sweep of their own
         sweep += [{"method": key, **r} for r in threshold_sweep(test, scores, test_gt, images)]
 
     METRICS_DIR.mkdir(parents=True, exist_ok=True)

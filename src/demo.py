@@ -3,6 +3,7 @@
     python src/demo.py                      # opens outputs/demo/ if it has images
     python src/demo.py --folder D:/sahneler # any folder of .jpg / .png images
     python src/demo.py --check              # only check that the model files are in place
+    python src/demo.py --decision equal_recall   # the verifier alone decides (it can overrule YOLO)
 
 Pick a photo (button or the arrow keys for the folder's images). The window shows every YOLO
 candidate with its decision: green = accepted as smoke, red = rejected by the verifier, and
@@ -22,7 +23,7 @@ import cv2
 import numpy as np
 
 from config import METRICS_DIR, MODELS_DIR, OUTPUT_DIR
-from visualize import (BLUE, GREEN, PLAIN_NAMES, RED, dip_panel, draw_boxes, explain_candidate, load_bundle,
+from visualize import (BLUE, DECISIONS, GREEN, PLAIN_NAMES, RED, dip_panel, draw_boxes, explain_candidate, load_bundle,
                        load_yolo, predict_image)
 
 DEMO_DIR = OUTPUT_DIR / "demo"
@@ -152,7 +153,7 @@ class Pipeline:
 
 # --- window ------------------------------------------------------------------------------------
 
-def run_app(folder=None):
+def run_app(folder=None, decision="cascade"):
     import tkinter as tk
     from tkinter import filedialog, ttk
 
@@ -238,7 +239,7 @@ def run_app(folder=None):
         win.title(f"Why?  {path.name}, box {index + 1}")
         tk.Label(win, text=head, bg="white", font=("Segoe UI", 15, "bold"),
                  fg=colour(GREEN if row["accepted"] else RED), pady=8).pack(fill="x")
-        photo = tk.PhotoImage(data=png_base64(fit(dip_panel(img, box), root.winfo_screenwidth() - 80,
+        photo = tk.PhotoImage(data=png_base64(fit(dip_panel(img, box, columns=5), root.winfo_screenwidth() - 80,
                                                   root.winfo_screenheight() - 380)))
         tk.Label(win, image=photo, bg="white").pack(padx=10)
         tk.Label(win, text="Features that pushed the verifier most (log-odds):" if lines else
@@ -317,7 +318,7 @@ def run_app(folder=None):
                     show()
         root.after(100, poll)
 
-    threading.Thread(target=lambda: jobs.put(("loaded", *safe(lambda: Pipeline(load_yolo(), load_bundle())))),
+    threading.Thread(target=lambda: jobs.put(("loaded", *safe(lambda: Pipeline(load_yolo(), load_bundle(decision=decision))))),
                      daemon=True).start()
     root.bind("<Right>", lambda e: step(1))
     root.bind("<Left>", lambda e: step(-1))
@@ -330,6 +331,8 @@ def run_app(folder=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--folder", help=f"folder of demo photos (default: {DEMO_DIR})")
+    parser.add_argument("--decision", choices=DECISIONS, default="cascade",
+                        help="equal_recall: the verifier alone, may also reject a box YOLO is sure about")
     parser.add_argument("--check", action="store_true", help="check the model files and exit")
     args = parser.parse_args()
     if args.check:
@@ -340,4 +343,4 @@ if __name__ == "__main__":
             print(f"{'ok     ' if ok else ('MISSING' if needed else 'absent ')} {path}{'' if needed else '  (optional)'}")
         print(f"photos in {args.folder or DEMO_DIR}: {len(list_images(args.folder or DEMO_DIR))}")
         raise SystemExit(1 if missing else 0)
-    run_app(args.folder)
+    run_app(args.folder, args.decision)

@@ -1,0 +1,73 @@
+figure -> /content/drive/MyDrive/smoke-or-cloud/outputs/figures/failures_false_alarms.png
+figure -> /content/drive/MyDrive/smoke-or-cloud/outputs/figures/failures_missed.png
+
+Missed plumes: 994 of 2049
+  never proposed by YOLO (Stage 1): 749, of which small boxes: 353
+  proposed, then rejected (Stage 2): 245
+False positives: 808
+  on smoke-free images: 514
+  elsewhere on a smoke image: 171
+  loosely on the real plume (0 < IoU < 0.3): 111
+  second box on a plume already found: 12
+
+/content/drive/MyDrive/smoke-or-cloud/outputs/metrics/failure_cases.csv: 24 of 24 cases still need a category by hand. Options: low_cloud, fog_haze, dust, sun_glare, small_distant, low_light, label_issue, other
+95 % intervals from 2000 draws of whole towers and sites (8 Pyro-SDIS towers, 33 FIgLib sites):
+              method           metric  value   low  high          against   diff  diff_low  diff_high clear
+          yolo_tuned        precision  0.570 0.258 0.667              NaN    NaN       NaN        NaN   NaN
+          yolo_tuned           recall  0.501 0.331 0.697              NaN    NaN       NaN        NaN   NaN
+          yolo_tuned               F1  0.533 0.301 0.657              NaN    NaN       NaN        NaN   NaN
+          yolo_tuned    far_pyro_sdis  0.335 0.228 0.377              NaN    NaN       NaN        NaN   NaN
+          yolo_tuned       far_figlib  0.159 0.110 0.216              NaN    NaN       NaN        NaN   NaN
+          yolo_tuned detection_figlib  0.474 0.418 0.518              NaN    NaN       NaN        NaN   NaN
+        rule_horizon        precision  0.588 0.271 0.686       yolo_tuned  0.019     0.004      0.034  True
+        rule_horizon           recall  0.489 0.326 0.683       yolo_tuned -0.013    -0.015     -0.002  True
+        rule_horizon               F1  0.534 0.307 0.659       yolo_tuned  0.001    -0.004      0.011 False
+        rule_horizon    far_pyro_sdis  0.301 0.212 0.339       yolo_tuned -0.034    -0.047     -0.003  True
+        rule_horizon       far_figlib  0.140 0.091 0.195       yolo_tuned -0.019    -0.039     -0.005  True
+        rule_horizon detection_figlib  0.394 0.328 0.448       yolo_tuned -0.080    -0.109     -0.055  True
+       verifier_main        precision  0.478 0.189 0.579       yolo_tuned -0.091    -0.116     -0.058  True
+       verifier_main           recall  0.588 0.385 0.755       yolo_tuned  0.087     0.049      0.116  True
+       verifier_main               F1  0.527 0.263 0.630       yolo_tuned -0.006    -0.063      0.039 False
+       verifier_main    far_pyro_sdis  0.411 0.250 0.474       yolo_tuned  0.076     0.017      0.099  True
+       verifier_main       far_figlib  0.262 0.193 0.341       yolo_tuned  0.103     0.068      0.135  True
+       verifier_main detection_figlib  0.568 0.504 0.616       yolo_tuned  0.094     0.068      0.121  True
+             cascade        precision  0.566 0.255 0.661       yolo_tuned -0.003    -0.010      0.003 False
+             cascade           recall  0.515 0.334 0.718       yolo_tuned  0.014     0.003      0.021  True
+             cascade               F1  0.539 0.300 0.661       yolo_tuned  0.006    -0.001      0.009 False
+             cascade    far_pyro_sdis  0.347 0.233 0.385       yolo_tuned  0.012     0.003      0.021  True
+             cascade       far_figlib  0.162 0.112 0.220       yolo_tuned  0.003     0.001      0.006  True
+             cascade detection_figlib  0.483 0.425 0.529       yolo_tuned  0.009     0.002      0.018  True
+    yolo_same_recall        precision  0.566 0.253 0.664              NaN    NaN       NaN        NaN   NaN
+    yolo_same_recall           recall  0.502 0.331 0.697              NaN    NaN       NaN        NaN   NaN
+    yolo_same_recall               F1  0.532 0.297 0.655              NaN    NaN       NaN        NaN   NaN
+    yolo_same_recall    far_pyro_sdis  0.337 0.231 0.378              NaN    NaN       NaN        NaN   NaN
+    yolo_same_recall       far_figlib  0.162 0.114 0.218              NaN    NaN       NaN        NaN   NaN
+    yolo_same_recall detection_figlib  0.480 0.426 0.524              NaN    NaN       NaN        NaN   NaN
+verifier_same_recall        precision  0.577 0.265 0.671 yolo_same_recall  0.011    -0.013      0.046 False
+verifier_same_recall           recall  0.501 0.321 0.713 yolo_same_recall -0.000    -0.018      0.017 False
+verifier_same_recall               F1  0.537 0.301 0.660 yolo_same_recall  0.005    -0.008      0.020 False
+verifier_same_recall    far_pyro_sdis  0.265 0.161 0.298 yolo_same_recall -0.072    -0.103     -0.033  True
+verifier_same_recall       far_figlib  0.151 0.088 0.224 yolo_same_recall -0.011    -0.045      0.017 False
+verifier_same_recall detection_figlib  0.426 0.355 0.479 yolo_same_recall -0.054    -0.094     -0.022  True
+
+Per Pyro-SDIS tower, yolo_tuned against cascade:
+                 smoke_boxes  smoke_free_images  F1_yolo_tuned  far_yolo_tuned  F1_cascade  far_cascade
+group
+croix-augas              939                185          0.518           0.400       0.528        0.405
+cabanelle                638                154          0.758           0.338       0.761        0.364
+haguenau                 230                 28          0.397           0.071       0.397        0.071
+moret-sur-loing          153                 28          0.411           0.286       0.414        0.286
+mostazal                  50                 17          0.472           0.294       0.472        0.294
+salaunes                  20                 87          0.381           0.310       0.375        0.322
+avinyonet                 10                  0          0.824             NaN       0.842          NaN
+peumo5                     9                  2          0.308           0.000       0.286        0.000
+
+F1 of the cascade minus yolo_tuned: +0.006, 95 % interval [-0.001, +0.009] -> zero is inside the interval: no clear difference. F1 is higher on 4 of 8 towers.
+At a recall of 0.50, verifier minus YOLO:
+  false alarms, Pyro-SDIS: -0.072, 95 % interval [-0.103, -0.033] -> the interval excludes zero.
+  false alarms, FIgLib: -0.011, 95 % interval [-0.045, +0.017] -> zero is inside the interval: no clear difference.
+  detection, FIgLib: -0.054, 95 % interval [-0.094, -0.022] -> the interval excludes zero.
+        hist_bhatta_hs  hist_chi2_gray  touches_ground
+target
+0.0              0.484           0.911           0.926
+1.0              0.465           0.890           0.967

@@ -47,6 +47,8 @@ def method_masks(preds, bundle, t_yolo):
     out["verifier_main"] = (prob >= bundle["threshold"], prob)
     if bundle.get("cascade"):
         out["cascade"] = (decide(conf, prob, bundle), conf)
+    if bundle.get("equal_recall"):
+        out["verifier_equal_recall"] = (prob >= bundle["equal_recall"]["threshold"], prob)
     return out
 
 
@@ -169,8 +171,12 @@ def main(draws=2000, recall=0.50):
     better = int((towers[f"F1_{final}"] > towers[f"F1_{BASELINE}"]).sum())
     print("\n" + verdict(at[(final, "F1")], f"F1 of the {final} minus {BASELINE}")
           + f" F1 is higher on {better} of {len(towers)} towers.")
+    if "verifier_equal_recall" in tables:
+        print("Verifier with the threshold chosen on lgbm_train for YOLO's recall, minus yolo_tuned:")
+        for metric in ("recall", "far_pyro_sdis", "far_figlib", "detection_figlib"):
+            print(verdict(at[("verifier_equal_recall", metric)], f"  {metric}"))
     if SAME_RECALL[1] in tables:
-        print(f"At a recall of {recall:.2f}, verifier minus YOLO:")
+        print(f"On the test curves at a recall of {recall:.2f}, verifier minus YOLO:")
         for metric, name in (("far_pyro_sdis", "  false alarms, Pyro-SDIS"), ("far_figlib", "  false alarms, FIgLib"),
                              ("detection_figlib", "  detection, FIgLib")):
             print(verdict(at[(SAME_RECALL[1], metric)], name))
