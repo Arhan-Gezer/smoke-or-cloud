@@ -173,3 +173,35 @@ def test_pick_examples_uses_each_image_once():
     preds = pd.DataFrame({"rel_path": ["a", "a", "b", "c"], "target": [0, 1, 1, 0]})
     picked = visualize.pick_examples(preds, [False, True, True, True], 12)
     assert len({p for _, p in picked}) == len(picked)
+
+
+def test_every_feature_has_a_plain_name():
+    assert set(visualize.PLAIN_NAMES) == {"yolo_conf", *FEATURE_NAMES}
+
+
+def test_dip_panel_with_the_real_modules():
+    panel = visualize.dip_panel(scene(), (280, 100, 360, 220))
+    assert panel.shape == (2 * (260 + 30), 4 * 360, 3)              # 6 steps + sky/horizon + histogram
+
+
+def test_histogram_tile_draws_both_distributions():
+    box, ring = np.zeros(32), np.zeros(32)
+    box[25], ring[5] = 1.0, 1.0
+    tile = visualize.histogram_tile(box, ring, (360, 260), "h")
+    assert tile.shape == (290, 360, 3)
+    assert (tile == (150, 215, 160)).all(axis=2).any() and (tile == (0, 110, 230)).all(axis=2).any()
+
+
+def test_explain_candidate_orders_by_strength_and_matches_the_model():
+    from lightgbm import LGBMClassifier
+    rng = np.random.default_rng(0)
+    cols = ["yolo_conf", "hsv_s_mean", "glcm_energy"]
+    X = pd.DataFrame({"yolo_conf": rng.uniform(0.15, 0.9, 500), "hsv_s_mean": rng.uniform(0, 255, 500),
+                      "glcm_energy": rng.uniform(0, 1, 500)})
+    model = LGBMClassifier(n_estimators=40, verbose=-1).fit(X, (X["hsv_s_mean"] < 100).astype(int))
+    bundle = {"model": model, "feature_cols": cols}
+    reasons = visualize.explain_candidate(scene(), (280, 100, 360, 200), 0.4, bundle)
+    assert reasons[0][0] == "hsv_s_mean" and reasons[0][2] > 0      # the grey plume has low saturation
+    assert [abs(r[2]) for r in reasons] == sorted((abs(r[2]) for r in reasons), reverse=True)
+    assert visualize.explain_candidate(scene(), (280, 100, 282, 102), 0.4, bundle) == []       # too small
+    assert visualize.explain_candidate(scene(), (280, 100, 360, 200), 0.4, {**bundle, "model": FakeModel()}) == []

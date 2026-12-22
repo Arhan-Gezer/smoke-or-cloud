@@ -4,6 +4,8 @@ Compared methods (all start from the same YOLO candidates):
   yolo_low     every candidate with conf >= 0.15 (Stage 1 alone)
   yolo_tuned   YOLO with its confidence threshold tuned on lgbm_train (the real baseline
                the verifier has to beat; the first notebook skipped this)
+  rule_horizon yolo_tuned plus one hand-written rule and no learning: a box that ends above
+               the horizon is a cloud. Shows what the learned verifier adds to a simple rule.
   verifier_*   LightGBM verifier(s) found in outputs/models
 
 Reported per method:
@@ -403,6 +405,47 @@ def load_main_verifier(metas_by_tag):
     return info
 
 
+def horizon_rule_keep(touches_ground):
+    """Rule baseline (#35): keep a box unless it ends clearly above the horizon.
+
+    NaN (no horizon found: night, full fog) keeps the box, so the rule falls back to YOLO.
+    """
+    touches = np.asarray(touches_ground, dtype=float)
+    return np.isnan(touches) | (touches == 1.0)
+
+
+def sweep_thresholds(scores):
+    """Thresholds for the curves: a 0.02 grid plus the 1 % quantiles of the method's own scores.
+
+    A plain grid is too coarse where many candidates share similar scores: neighbouring
+    points then jump in recall, and "false alarms at the same recall" compares unequal points.
+    """
+    scores = np.asarray(scores, dtype=float)
+    quantiles = np.quantile(scores, np.linspace(0, 1, 101)) if len(scores) else []
+    return np.unique(np.round(np.r_[np.arange(0.05, 1.0, 0.02), quantiles], 4))
+
+
+def threshold_sweep(test, scores, total_gt, images):
+    """Metrics at every threshold of sweep_thresholds: same numbers as detection_counts and
+    image_level_rates on the kept boxes, without rebuilding the kept table each time."""
+    scores = np.asarray(scores, dtype=float)
+    counter = BoxCounter(test, scores, total_gt)
+    # an image raises an alarm at threshold t if its best-scored box reaches t
+    best = pd.Series(scores).groupby(test["rel_path"].to_numpy()).max()
+    image_best = images["rel_path"].map(best).fillna(-1.0).to_numpy()
+    subsets = {f"false_alarm_rate_{source}": (~images["has_smoke"] & (images["source"] == source)).to_numpy()
+               for source in images.loc[~images["has_smoke"], "source"].unique()}
+    unboxed = (images["has_smoke"] & ~images["has_boxes"]).to_numpy()
+    if unboxed.any():
+        subsets["detection_rate_unboxed_smoke"] = unboxed
+    rows = []
+    for t in sweep_thresholds(scores[scores > 0]):
+        alarmed = image_best >= t
+        rows.append({"threshold": float(t), **counter.counts(scores >= t),
+                     **{name: round(float(alarmed[mask].mean()), 4) for name, mask in subsets.items()}})
+    return rows
+
+
 def tune_yolo_threshold(train_feats, train_gt, grid=np.arange(0.15, 0.91, 0.01)):
     return best_box_f1_threshold(train_feats, train_feats["yolo_conf"], train_gt, grid)[0]
 
@@ -429,6 +472,11 @@ def run_evaluation():
         ("yolo_low", "yolo_low (conf>=0.15)", test["yolo_conf"].to_numpy(), 0.0),
         ("yolo_tuned", f"yolo_tuned (conf>={t_yolo:.2f})", test["yolo_conf"].to_numpy(), t_yolo),
     ]
+    if "touches_ground" in test:
+        # boxes the rule rejects get score 0, below every threshold of the sweep
+        rule_score = np.where(horizon_rule_keep(test["touches_ground"]), test["yolo_conf"], 0.0)
+        methods.append(("rule_horizon", f"rule_horizon (conf>={t_yolo:.2f} and not above the horizon)",
+                        rule_score, t_yolo))
     verifier_meta = {}
     for meta, model in load_verifiers():
         key = f"verifier_{meta['tag']}"
@@ -460,13 +508,11 @@ def run_evaluation():
         by_time += [{"method": key, **r} for r in figlib_detection_by_time(kept, images)]
         if key == "cascade":
             continue  # its score is a 0/1 decision, a threshold sweep means nothing
-        for t in np.arange(0.05, 1.0, 0.05):
-            k = scored[scored["score"] >= t]
-            sweep.append({"method": key, "threshold": round(float(t), 2),
-                          **detection_counts(k, test_gt), **image_level_rates(k, images)})
+        sweep += [{"method": key, **r} for r in threshold_sweep(test, scores, test_gt, images)]
 
     METRICS_DIR.mkdir(parents=True, exist_ok=True)
     table = pd.DataFrame(rows)
+    table.insert(1, "key", list(rows_by_key))
     table.to_csv(METRICS_DIR / "comparison_table.csv", index=False)
     pd.DataFrame(sweep).to_csv(METRICS_DIR / "pr_sweep.csv", index=False)
     pd.DataFrame(confusion).to_csv(METRICS_DIR / "image_confusion.csv", index=False)

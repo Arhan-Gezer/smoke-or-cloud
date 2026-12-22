@@ -284,6 +284,8 @@ def add_features(cands, rng):
     df = pd.DataFrame(cands)
     feats = pd.DataFrame(rng.normal(size=(len(df), len(FEATURE_NAMES))), columns=FEATURE_NAMES)
     feats["hsv_s_mean"] += 2.0 * df["target"].fillna(0).to_numpy()
+    feats["touches_ground"] = np.where(df["y2"] > 85, 1.0, 0.0)
+    feats.loc[feats.index[::7], "touches_ground"] = np.nan      # no horizon found
     return pd.concat([df, feats], axis=1)
 
 
@@ -328,7 +330,11 @@ def test_run_evaluation_end_to_end(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     metrics = tmp_path / "metrics"
 
-    assert len(table) == 8                     # yolo_low, yolo_tuned, 4 verifiers, verifier_main, cascade
+    # yolo_low, yolo_tuned, rule_horizon, 4 verifiers, verifier_main, cascade
+    assert len(table) == 9 and table["key"].is_unique
+    sweep = pd.read_csv(metrics / "pr_sweep.csv")
+    assert set(table["key"]) - set(sweep["method"]) == {"cascade"}
+    assert not sweep.duplicated(["method", "threshold"]).any() and sweep["threshold"].gt(0).all()
     preds = pd.read_csv(metrics / "test_predictions.csv")
     c = main["cascade"]
     kept = preds[evaluate.cascade_keep(preds["yolo_conf"], preds["prob_with_conf"], c["t_conf"], c["t_prob"])]
@@ -440,3 +446,32 @@ def test_ablation_writes_the_main_verifier(tmp_path, monkeypatch):
     assert info["tag"] == max(pool, key=lambda m: (m["oof_box_f1"], m["oof_roc_auc"]))["tag"]
     assert set(info["candidates"]) == {m["tag"] for m in pool}
     assert {"t_conf", "t_prob", "oof_box_f1"} <= set(info["cascade"])
+
+
+def test_horizon_rule_rejects_only_boxes_above_the_horizon():
+    keep = evaluate.horizon_rule_keep([1.0, 0.0, np.nan])
+    assert keep.tolist() == [True, False, True]                 # no horizon: the rule trusts YOLO
+
+
+def test_sweep_thresholds_follow_the_scores():
+    """Scores crowded in a narrow band still get many thresholds inside that band."""
+    rng = np.random.default_rng(0)
+    scores = rng.uniform(0.50, 0.52, 1000)
+    t = evaluate.sweep_thresholds(scores)
+    assert (np.diff(t) > 0).all() and ((t > 0.50) & (t < 0.52)).sum() >= 50
+    assert t.min() <= 0.05 and t.max() >= 0.95
+
+
+def test_threshold_sweep_equals_the_direct_computation(tmp_path, monkeypatch):
+    monkeypatch.setattr(evaluate, "DATA_DIR", tmp_path)
+    evaluate._gt_boxes_cached.cache_clear()
+    rng = np.random.default_rng(5)
+    images, cands = synthetic_split(tmp_path, "s", 10, 6, rng)
+    images, table = pd.DataFrame(images), pd.DataFrame(cands)
+    scores = np.where(rng.random(len(table)) < 0.2, 0.0, table["yolo_conf"])     # some boxes rejected by a rule
+    rows = evaluate.threshold_sweep(table, scores, 10, images)
+    assert len(rows) > 40
+    for r in rows:
+        kept = table.assign(score=scores)[scores >= r["threshold"]]
+        direct = {**evaluate.detection_counts(kept, 10), **evaluate.image_level_rates(kept, images)}
+        assert all(direct[k] == v for k, v in r.items() if k != "threshold")

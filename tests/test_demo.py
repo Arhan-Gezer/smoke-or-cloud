@@ -76,3 +76,22 @@ def test_yolo_threshold_from_the_report(tmp_path):
     assert demo.yolo_tuned_threshold(tmp_path / "none.json") is None
     (tmp_path / "r.json").write_text('{"yolo_threshold_tuned_on_lgbm_train": 0.32}')
     assert demo.yolo_tuned_threshold(tmp_path / "r.json") == 0.32
+
+
+def test_box_at_picks_the_smallest_box_under_the_click():
+    table = pd.DataFrame({"x1": [0.0, 40.0], "y1": [0.0, 40.0], "x2": [100.0, 60.0], "y2": [100.0, 60.0]})
+    assert demo.box_at(table, 50, 50) == 1 and demo.box_at(table, 10, 10) == 0
+    assert demo.box_at(table, 300, 300) is None and demo.box_at(table.iloc[:0], 5, 5) is None
+
+
+def test_reasons_text_says_who_decided():
+    table = cands([True, False])
+    bundle = {"cascade": {"t_conf": 0.5, "t_prob": 0.4}}
+    reasons = [("hsv_s_mean", 31.4, 0.8), ("touches_ground", 0.0, -0.5), ("bottom_to_horizon", np.nan, -0.1)]
+    head, lines = demo.reasons_text(table.iloc[0], reasons, bundle)
+    assert "accepted as smoke because YOLO is already sure" in head and "P(smoke) 0.90" in head
+    assert lines[0][0] == "colour saturation: 31.40  ->  towards smoke (+0.80)"
+    assert lines[1][0].startswith("touches the ground: no  ->  towards cloud")
+    assert "not available" in lines[2][0]
+    head, _ = demo.reasons_text(table.iloc[1], [], bundle)
+    assert "rejected as cloud / haze" in head and "P(smoke)" not in head      # no probability for this box

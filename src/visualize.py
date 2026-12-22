@@ -148,6 +148,42 @@ def predict_image(img_bgr, yolo_model, bundle):
     return out
 
 
+# How each feature is named in the demo; the key is the feature name in dip_features.py
+PLAIN_NAMES = {
+    "yolo_conf": "YOLO confidence", "hsv_s_mean": "colour saturation", "hsv_v_mean": "brightness",
+    "hsv_s_std": "saturation spread", "hsv_v_std": "brightness spread", "dark_channel_mean": "haze (dark channel)",
+    "dark_channel_std": "haze variation", "sobel_mag_mean": "edge strength", "sobel_mag_std": "edge variation",
+    "laplacian_var": "sharpness (Laplacian)", "canny_density": "edge density", "glcm_contrast": "texture contrast",
+    "glcm_homogeneity": "texture smoothness", "glcm_energy": "texture uniformity", "glcm_correlation": "texture correlation",
+    "norm_yc": "height in the image", "aspect_ratio": "box shape", "rel_area": "box size",
+    "surround_v_diff": "brightness vs surroundings", "sky_fraction": "share of sky in the box",
+    "sky_fraction_ring": "share of sky around the box", "bottom_to_horizon": "distance below the horizon",
+    "touches_ground": "touches the ground", "above_horizon_ratio": "share above the horizon",
+    "hsv_h_cos": "hue (red-cyan)", "hsv_h_sin": "hue (yellow-blue)", "hsv_h_concentration": "how uniform the hue is",
+    "lab_l_mean": "lightness", "lab_a_mean": "green-red tone", "lab_b_mean": "blue-yellow tone",
+    "lab_b_std": "blue-yellow spread", "border_grad_ratio": "border sharpness", "shannon_entropy": "grey-level entropy",
+    "fft_hf_ratio": "fine detail (FFT)",
+    "hist_bhatta_hs": "colour difference from surroundings", "hist_chi2_gray": "brightness pattern vs surroundings",
+}
+
+
+def explain_candidate(img_bgr, box, yolo_conf, bundle, top=6):
+    """Which features pushed the verifier's decision on one box: SHAP values in log-odds.
+
+    Returns [(feature, value, contribution), ...], strongest first; contribution > 0 pushes
+    towards smoke, < 0 towards false alarm. Empty when the box has no features or the model
+    cannot explain itself.
+    """
+    feats = extract_roi_dip_features(img_bgr, list(box), {})
+    booster = getattr(bundle["model"], "booster_", None)
+    if feats is None or booster is None:
+        return []
+    X = pd.DataFrame([{**feats, "yolo_conf": float(yolo_conf)}])[bundle["feature_cols"]]
+    contrib = np.asarray(booster.predict(X, pred_contrib=True))[0, :-1]  # last column is the base value
+    order = np.argsort(-np.abs(contrib))[:top]
+    return [(bundle["feature_cols"][i], float(X.iloc[0, i]), float(contrib[i])) for i in order]
+
+
 # --- panels ----------------------------------------------------------------------------------------
 
 def prediction_panel(img_bgr, cands, gt_boxes, yolo_threshold, accepted):
@@ -222,12 +258,35 @@ def _optional(module_name):
         return None
 
 
+def histogram_tile(gray_box, gray_ring, size, title):
+    """The two grey histograms (box filled green, ring as an orange line) behind hist_chi2_gray."""
+    w, h = size
+    canvas = np.full((h, w, 3), 255, dtype=np.uint8)
+    box, ring = np.ravel(gray_box), np.ravel(gray_ring)
+    top = max(float(box.max()), float(ring.max()), 1e-9)
+    left, right, base, head = 14, w - 14, h - 30, 34
+    xs = np.linspace(left, right, len(box) + 1).astype(int)
+    ys = lambda hist: (base - (base - head) * hist / top).astype(int)  # noqa: E731
+    for i, y in enumerate(ys(box)):
+        cv2.rectangle(canvas, (xs[i], y), (xs[i + 1] - 1, base), (150, 215, 160), -1)
+    line = np.repeat(ys(ring), 2)
+    cv2.polylines(canvas, [np.stack([np.r_[xs[0], np.repeat(xs[1:-1], 2), xs[-1]], line], axis=1).astype(np.int32)],
+                  False, (0, 110, 230), 2, cv2.LINE_AA)
+    cv2.line(canvas, (left, base), (right, base), GREY, 1)
+    cv2.putText(canvas, "dark", (left, h - 10), FONT, 0.45, GREY, 1, cv2.LINE_AA)
+    cv2.putText(canvas, "bright", (right - 46, h - 10), FONT, 0.45, GREY, 1, cv2.LINE_AA)
+    cv2.putText(canvas, "box", (left + 4, 22), FONT, 0.5, (60, 150, 80), 1, cv2.LINE_AA)
+    cv2.putText(canvas, "ring around it", (left + 48, 22), FONT, 0.5, (0, 110, 230), 1, cv2.LINE_AA)
+    return _tile(canvas, size, title)
+
+
 def dip_panel(img_bgr, box, tile=(360, 260), columns=4):
     """Grid of the DIP steps behind the features of one candidate box.
 
     Tiles: input, candidate crop, HSV saturation, Sobel magnitude, dark channel, CLAHE, and,
-    when their modules exist, the transmission map (features/haze.py) and the sky mask with
-    the horizon (features/sky.py, features/horizon.py). Missing modules are simply skipped.
+    when their modules exist, the transmission map (features/haze.py), the sky mask with the
+    horizon (features/sky.py, features/horizon.py) and the box-vs-ring grey histograms
+    (features/histogram.py). Missing modules are simply skipped.
     """
     img_h, img_w = img_bgr.shape[:2]
     x1, y1, x2, y2 = (int(round(v)) for v in box)
@@ -268,6 +327,14 @@ def dip_panel(img_bgr, box, tile=(360, 260), columns=4):
                 tiles.append(_tile(view, tile, f"{len(tiles) + 1} sky mask + horizon", (x1, y1, x2, y2)))
         except Exception as err:
             print(f"sky mask skipped: {err}")
+    histogram = _optional("histogram")
+    if histogram is not None and hasattr(histogram, "box_ring_histograms"):
+        try:
+            hists = histogram.box_ring_histograms(img_bgr, (x1, y1, x2, y2), cache)
+            if hists is not None:
+                tiles.append(histogram_tile(hists[2], hists[3], tile, f"{len(tiles) + 1} grey histogram: box vs ring"))
+        except Exception as err:
+            print(f"histogram tile skipped: {err}")
     while len(tiles) % columns:
         tiles.append(np.full_like(tiles[0], 255))
     rows = [np.hstack(tiles[i:i + columns]) for i in range(0, len(tiles), columns)]

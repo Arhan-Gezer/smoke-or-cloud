@@ -7,7 +7,9 @@
 Pick a photo (button or the arrow keys for the folder's images). The window shows every YOLO
 candidate with its decision: green = accepted as smoke, red = rejected by the verifier, and
 the verdict for the whole photo. Space switches to "YOLO alone" (tuned threshold, blue boxes)
-for the comparison. Works offline; models are read from outputs/models/ (config.MODELS_DIR).
+for the comparison. Click a box, or its row in the table, to see why: the image processing
+steps of that box and the features that pushed the decision. Escape closes that window.
+Works offline; models are read from outputs/models/ (config.MODELS_DIR).
 """
 import argparse
 import base64
@@ -20,7 +22,8 @@ import cv2
 import numpy as np
 
 from config import METRICS_DIR, MODELS_DIR, OUTPUT_DIR
-from visualize import BLUE, GREEN, RED, YELLOW, draw_boxes, load_bundle, load_yolo, predict_image
+from visualize import (BLUE, GREEN, PLAIN_NAMES, RED, dip_panel, draw_boxes, explain_candidate, load_bundle,
+                       load_yolo, predict_image)
 
 DEMO_DIR = OUTPUT_DIR / "demo"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp"}
@@ -97,6 +100,33 @@ def fit(img_bgr, max_w=VIEW_W, max_h=VIEW_H):
     return cv2.resize(img_bgr, size, interpolation=cv2.INTER_AREA)
 
 
+def box_at(cands, x, y):
+    """Row number of the candidate under a point (the smallest one if boxes overlap), else None."""
+    if len(cands) == 0:
+        return None
+    b = cands[["x1", "y1", "x2", "y2"]].to_numpy(dtype=float)
+    inside = (b[:, 0] <= x) & (x <= b[:, 2]) & (b[:, 1] <= y) & (y <= b[:, 3])
+    area = np.where(inside, (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1]), np.inf)
+    return int(np.argmin(area)) if inside.any() else None
+
+
+def reasons_text(row, reasons, bundle):
+    """(headline, [(text, contribution), ...]) for the "why" window."""
+    prob = "" if np.isnan(row.prob) else f", verifier P(smoke) {row.prob:.2f}"
+    cascade = bundle.get("cascade")
+    passed_by_yolo = cascade is not None and row.yolo_conf >= cascade["t_conf"]
+    decision = "accepted as smoke" if row.accepted else "rejected as cloud / haze"
+    how = " because YOLO is already sure" if row.accepted and passed_by_yolo else ""
+    head = f"This box is {decision}{how}  (YOLO confidence {row.yolo_conf:.2f}{prob})"
+    lines = []
+    for name, value, contribution in reasons:
+        shown = ("no horizon" if np.isnan(value) else "yes" if value >= 0.5 else "no") if name == "touches_ground" else (
+            "not available" if np.isnan(value) else f"{value:.2f}")
+        side = "towards smoke" if contribution > 0 else "towards cloud"
+        lines.append((f"{PLAIN_NAMES.get(name, name)}: {shown}  ->  {side} ({contribution:+.2f})", contribution))
+    return head, lines
+
+
 def png_base64(img_bgr):
     ok, buf = cv2.imencode(".png", img_bgr)
     if not ok:
@@ -134,7 +164,7 @@ def run_app(folder=None):
     root.configure(bg="white")
     jobs = queue.Queue()
     state = {"pipeline": None, "images": list_images(folder or DEMO_DIR), "index": -1, "photo": None,
-             "yolo_thr": yolo_tuned_threshold(), "result": None}
+             "yolo_thr": yolo_tuned_threshold(), "result": None, "scale": 1.0, "why": None}
 
     top = tk.Frame(root, bg="white", padx=10, pady=8)
     top.pack(fill="x")
@@ -162,7 +192,8 @@ def run_app(folder=None):
         table.column(col, width=width, anchor="center")
     table.pack(pady=8)
     legend = tk.Label(root, bg="white", fg="#52606d", font=("Segoe UI", 10),
-                      text="green: accepted as smoke    red: rejected by the verifier    blue: YOLO alone alarm")
+                      text="green: accepted as smoke    red: rejected by the verifier    blue: YOLO alone alarm"
+                           "    |    click a box or a row: why?")
     legend.pack(pady=(0, 8))
 
     def colour(bgr):
@@ -175,7 +206,9 @@ def run_app(folder=None):
         yolo_only = mode.get() == "yolo" and state["yolo_thr"] is not None
         text, col = verdict(cands, yolo_only, state["yolo_thr"])
         headline.configure(text=text, fg=colour(col))
-        state["photo"] = tk.PhotoImage(data=png_base64(fit(render(img, cands, yolo_only, state["yolo_thr"]), view_w, view_h)))
+        view = fit(render(img, cands, yolo_only, state["yolo_thr"]), view_w, view_h)
+        state["scale"] = view.shape[1] / img.shape[1]
+        state["photo"] = tk.PhotoImage(data=png_base64(view))
         picture.configure(image=state["photo"], width=0, height=0)
         table.delete(*table.get_children())
         for i, r in enumerate(cands.itertuples(), start=1):
@@ -183,12 +216,59 @@ def run_app(folder=None):
             dec = "smoke" if r.accepted else "rejected (cloud / haze)"
             if yolo_only:
                 dec = "YOLO alarm" if r.yolo_conf >= state["yolo_thr"] else "below YOLO threshold"
-            table.insert("", "end", text=str(i), values=(f"{r.yolo_conf:.2f}", prob, dec))
+            table.insert("", "end", iid=str(i - 1), text=str(i), values=(f"{r.yolo_conf:.2f}", prob, dec))
         pos = f"{state['index'] + 1}/{len(state['images'])}  " if state["index"] >= 0 else ""
         status.configure(text=f"{pos}{path.name}   verifier: {state['pipeline'].bundle['tag']}"
                               f"{' + cascade' if state['pipeline'].bundle.get('cascade') else ''}")
 
+    def close_why():
+        if state["why"] is not None:
+            state["why"][0].destroy()
+            state["why"] = None
+
+    def open_why(index):
+        """Second window: DIP steps of one candidate and the features behind the decision."""
+        path, img, cands = state["result"]
+        row = cands.iloc[index]
+        box = tuple(row[["x1", "y1", "x2", "y2"]].astype(float))
+        bundle = state["pipeline"].bundle
+        head, lines = reasons_text(row, explain_candidate(img, box, row["yolo_conf"], bundle), bundle)
+        close_why()
+        win = tk.Toplevel(root, bg="white")
+        win.title(f"Why?  {path.name}, box {index + 1}")
+        tk.Label(win, text=head, bg="white", font=("Segoe UI", 15, "bold"),
+                 fg=colour(GREEN if row["accepted"] else RED), pady=8).pack(fill="x")
+        photo = tk.PhotoImage(data=png_base64(fit(dip_panel(img, box), root.winfo_screenwidth() - 80,
+                                                  root.winfo_screenheight() - 380)))
+        tk.Label(win, image=photo, bg="white").pack(padx=10)
+        tk.Label(win, text="Features that pushed the verifier most (log-odds):" if lines else
+                 "No feature explanation for this box", bg="white", fg="#52606d", font=("Segoe UI", 11), pady=4).pack()
+        for text, contribution in lines:
+            tk.Label(win, text=text, bg="white", font=("Segoe UI", 12),
+                     fg="#1e7a34" if contribution > 0 else "#b3261e").pack(anchor="center")
+        tk.Label(win, text="", bg="white").pack()
+        win.bind("<Escape>", lambda e: close_why())
+        win.protocol("WM_DELETE_WINDOW", close_why)
+        win.focus_force()
+        state["why"] = (win, photo)  # keep the picture alive
+
+    def on_row(_event):
+        chosen = table.selection()
+        if chosen and state["result"] is not None:
+            open_why(int(chosen[0]))
+
+    def on_click(event):
+        if state["result"] is None:
+            return
+        index = box_at(state["result"][2], event.x / state["scale"], event.y / state["scale"])
+        if index is not None:
+            table.selection_set(str(index))  # fires on_row
+
+    table.bind("<<TreeviewSelect>>", on_row)
+    picture.bind("<Button-1>", on_click)
+
     def analyse(path):
+        close_why()
         if state["pipeline"] is None:
             status.configure(text="Models are still loading...")
             return
