@@ -17,6 +17,99 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
 
 ## Kayıtlar
 
+### 2026-12-22 öğlen · Son koşu: 35 özellik, düzeltilmiş ufuk (#5, #11, #13, #18, #19, #20, #21, #22, #35)
+- **Durum:** geçerli. **Rapora ve slaytlara giren Aşama 2 sayıları bu koşudandır**; bundan sonra özellik eklenmez.
+- **Commit:** `e235782` (çıktıda commit satırı yok; 35 özellik ve `rule_horizon` satırı bu sürümde geldi)
+- **Komut:** `python src/dip_features.py`, `python src/train_lgbm.py --ablation`, `python src/evaluate.py`,
+  `python src/plots.py`, `python src/visualize.py --predictions 12 --dip-panel-auto 4`,
+  `python scripts/horizon_check.py`
+- **Ayar:** varsayılan; adaylar 2026-12-21 YOLO koşusundan
+- **Çalıştıran ve ortam:** Arhan, Colab
+- **Tam çıktı:** [loglar/2026-12-22_stage2_35_ozellik.txt](loglar/2026-12-22_stage2_35_ozellik.txt)
+- **Sonuç:** (seçilmiş satırlar)
+  ```
+  Main verifier: drop_geometry (out-of-fold box F1 0.7368, AUC 0.7496)
+  Cascade: keep if yolo_conf >= 0.32 or prob >= 0.38 | out-of-fold box P 0.7789 R 0.7329 F1 0.7552
+
+  test                      TP    FP    FN       P       R      F1  FAR FIgLib  FAR Pyro  tespit FIgLib
+  yolo_low                1300  1814   749  0.4175  0.6345  0.5036      0.3792    0.5369         0.6689
+  yolo_tuned (0.32)       1027   776  1022  0.5696  0.5012  0.5332      0.1589    0.3353         0.4742
+  rule_horizon            1001   700  1048  0.5885  0.4885  0.5339      0.1400    0.3014         0.3940
+  verifier_dip_only       1300  1814   749  0.4175  0.6345  0.5036      0.3792    0.5369         0.6689
+  verifier_with_conf      1297  1804   752  0.4183  0.6330  0.5037      0.3792    0.5349         0.6673
+  verifier_main           1205  1315   844  0.4782  0.5881  0.5275      0.2621    0.4112         0.5677
+  cascade                 1055   808   994  0.5663  0.5149  0.5394      0.1620    0.3473         0.4829
+
+  aynı recall (0.50)     eşik   precision  recall  FAR Pyro  FAR FIgLib  tespit FIgLib
+  yolo_low             0.3164      0.5661  0.5017    0.3373      0.1620         0.4803
+  verifier_main        0.2900      0.5773  0.5012    0.2655      0.1507         0.4262
+  rule_horizon         0.3019      0.5776  0.5032    0.3174      0.1507         0.4139
+
+  At the same recall (cascade 0.515, YOLO alone 0.521), the share of smoke-free images with a false alarm goes
+  from 35.9% to 34.7% (lower) on unseen Pyro-SDIS towers and from 17.2% to 16.2% (lower) on FIgLib.
+
+  kat dışı AUC, tek grup:   edges 0.6232, texture 0.6112, color 0.5726, context 0.5720, haze 0.5714,
+                            histogram 0.5393, geometry 0.5339, horizon 0.5186, sky 0.5165; yolo_conf 0.7553
+  kat dışı AUC, grup çıkınca: with_conf 0.7094 (hiçbiri çıkmadan), geometry 0.7496, horizon 0.7300, color 0.7237,
+                            context 0.7164, sky 0.7118, histogram 0.7057, haze 0.7029, texture 0.6999, edges 0.6912
+
+  SHAP payı (ana model): yolo_conf 0.354, laplacian_var 0.083, hsv_v_mean 0.068, glcm_correlation 0.059,
+                         surround_v_diff 0.046, hist_bhatta_hs 0.035
+  Ufuk hatası (27 kare): bulunan 25, ortanca 0.010, ortalama 0.019
+  ```
+- **Yorum:**
+  - **Kademeli karar ayarlı YOLO ile aynı düzeyde.** 28 duman kutusu fazla buluyor, 32 yanlış kutu
+    ekliyor; F1 0.5332'den 0.5394'e çıkıyor. Alarm verilen dumansız görüntü Pyro'da 168'den 174'e,
+    FIgLib'de 311'den 317'ye çıktı. "DIP yanlış alarmı düşürdü" cümlesi bu satırdan kurulamaz.
+  - **Aynı recall'da eğriler ayrılıyor, ama yalnız Pyro'da.** Recall 0.50'de ana doğrulayıcı yanlış
+    alarmı Pyro kulelerinde %33.7'den %26.5'e indiriyor. FIgLib'de yanlış alarm %16.2'den %15.1'e,
+    tespit de %48.0'den %42.6'ya iniyor; orada kazanç yok. Doğrulayıcı yalnız Pyro kuleleriyle
+    eğitildi. Bu eşikler test eğrisinden okundu, yani önceden seçilebilecek bir ayar değil, iki
+    eğrinin karşılaştırmasıdır. Aralığı `src/uncertainty.py` verir.
+  - **Ufuk düzeltmesi grubu zararlı olmaktan çıkardı** (tek başına 0.4803'ten 0.5186'ya) ama grup hâlâ
+    çok zayıf, çıkarılınca model iyileşiyor. Elle yazılmış kural nedenini gösteriyor: ayarlı YOLO'nun
+    776 yanlış kutusundan yalnızca 76 kadarı ufkun üstünde. Yanlış alarmların çoğu da ufka değiyor.
+  - **Kural (`rule_horizon`)** yanlış kutuyu %10 azaltıyor, doğru kutuların %2.5'ini kaybediyor; F1 aynı.
+    FIgLib'de tespit %47.4'ten %39.4'e düşüyor, yani uzak kameralarda pahalı bir kural.
+  - **Özellikler YOLO güvenini tek başına geçmiyor:** ana modelin kat dışı AUC'si 0.7496, güvenin tek
+    başına 0.7553. 28 ve 33 özellikli koşulardaki 0.7717 ve 0.7656 ile birlikte bakınca yeni gruplar
+    kat dışı AUC'yi yükseltmedi. Eğitimde yalnız 8 kule var.
+  - `with_conf` eşiği 0.05'e indi ve pratikte bütün adayları tutuyor; bu yüzden ana doğrulayıcı ve
+    kademeli karar ayrıca seçiliyor (K22, K23).
+  - Kontroller: karışıklık matrisinin 21 satırında toplamlar bölme sayılarıyla aynı; aynı recall
+    tablosunda her satır hedefe ulaşıyor.
+
+### 2026-12-22 sabah · 33 özellik, ana doğrulayıcı ve kademeli karar (#5, #18, #19, #22)
+- **Durum:** geçerli, ama son sayılar değil: ufuk özellikleri bu koşuda hatalıydı (K24 öncesi).
+- **Commit:** `a19a337`
+- **Komut:** `python src/dip_features.py`, `python src/train_lgbm.py --ablation`,
+  `python src/evaluate.py`, `python src/visualize.py --predictions 12 --dip-panel-auto 4`
+- **Ayar:** varsayılan; adaylar 2026-12-21 YOLO koşusundan
+- **Çalıştıran ve ortam:** Arhan, Colab
+- **Tam çıktı:** [loglar/2026-12-22_stage2_33_ozellik.txt](loglar/2026-12-22_stage2_33_ozellik.txt)
+- **Sonuç:** (seçilmiş satırlar)
+  ```
+  Main verifier: drop_geometry (out-of-fold box F1 0.7416, AUC 0.7656)
+  Cascade: keep if yolo_conf >= 0.33 or prob >= 0.38 | out-of-fold box P 0.7826 R 0.7309 F1 0.7559
+
+  test                      TP    FP    FN       P       R      F1  FAR FIgLib  FAR Pyro  tespit FIgLib
+  yolo_low                1300  1814   749  0.4175  0.6345  0.5036      0.3792    0.5369         0.6689
+  yolo_tuned (0.32)       1027   776  1022  0.5696  0.5012  0.5332      0.1589    0.3353         0.4742
+  verifier_with_conf      1287  1682   762  0.4335  0.6281  0.5130      0.3444    0.5110         0.6490
+  verifier_main           1225  1354   824  0.4750  0.5979  0.5294      0.2749    0.4212         0.5815
+  cascade                 1043   800  1006  0.5659  0.5090  0.5360      0.1579    0.3413         0.4742
+
+  kat dışı AUC: with_conf 0.7161, drop_geometry 0.7656, drop_horizon 0.7310, only_horizon 0.4803, only_sky 0.5165,
+                yolo_conf tek başına 0.7553
+  ```
+- **Yorum:**
+  - Kademeli karar ayarlı YOLO ile aynı düzeyde: 16 kutu daha buluyor, 24 yanlış kutu ekliyor;
+    F1 0.5332'den 0.5360'a çıkıyor. Yanlış alarm Pyro'da 168'den 171 görüntüye çıktı, FIgLib'de
+    311'den 309'a indi. Bu koşudan "DIP yanlış alarmı düşürdü" sonucu çıkmaz.
+  - Ufuk grubu tek başına rastgeleden kötü (0.4803) ve çıkarılınca model iyileşiyor. Koşudan önce,
+    test sonucuna bakılmadan görülen ve düzeltilen hatayla uyumlu (K24, kaynak-notlari bölüm 1).
+  - Ana doğrulayıcı yine `drop_geometry`: 28 özellikli koşudaki seçim değişmedi.
+
 ### 2026-12-21 · Doğrulayıcı, düzeltilmiş eşik kuralı ve ablasyon (#5, #19)
 - **Durum:** geçerli. Bu koşunun Evaluation çıktısı kaydedilmedi; test sayıları bir sonraki
   koşudan alınır.

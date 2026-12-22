@@ -32,8 +32,27 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 | Live demo window | done (`src/demo.py`, #30); runs offline on a laptop with the files in `outputs/models/` |
 | Curves, same-recall comparison, gain and SHAP importance | done (`src/plots.py`, #20, #21) |
 | Rule baseline (no learning): reject boxes above the horizon | done (`rule_horizon` row in `evaluate.py`, #35) |
-| Failure cases | planned, GitHub issue #23 |
-| Report figures | next step |
+| Failure cases and where the errors come from | done (`src/failures.py`, #23); categories are filled in by hand |
+| 95 % intervals by tower, paired against the baseline | done (`src/uncertainty.py`) |
+| Report and slides | drafts in `docs/report/` and `docs/slides/` |
+
+## Results
+
+Test set: 2,475 Pyro-SDIS images from 8 unseen towers and 3,914 FIgLib frames from 33 sites. Every
+threshold was chosen on the verifier's training towers. False alarms: share of smoke-free images with
+at least one box. Full log: `docs/deneyler.md` (22.12.2026, final run).
+
+| Method | Precision | Recall | F1 | False alarms Pyro-SDIS | False alarms FIgLib |
+|---|---|---|---|---|---|
+| YOLO, conf ≥ 0.15 | 0.418 | 0.635 | 0.504 | 53.7 % | 37.9 % |
+| YOLO, tuned (conf ≥ 0.32) | 0.570 | 0.501 | 0.533 | 33.5 % | 15.9 % |
+| Tuned YOLO + horizon rule | 0.588 | 0.489 | 0.534 | 30.1 % | 14.0 % |
+| Verifier alone | 0.478 | 0.588 | 0.527 | 41.1 % | 26.2 % |
+| Cascade (final system) | 0.566 | 0.515 | 0.539 | 34.7 % | 16.2 % |
+
+The cascade is on a par with the tuned YOLO: 28 more smoke boxes, 32 more wrong ones. At the same
+recall (0.50) the verifier lowers false alarms on the Pyro-SDIS towers from 33.7 % to 26.5 %; on
+FIgLib they fall from 16.2 % to 15.1 %, but detection falls too (48.0 % to 42.6 %).
 
 ## Repository layout
 
@@ -50,6 +69,8 @@ src/                  pipeline code (run with plain python, no notebook needed)
   preprocess.py       CLAHE
   visualize.py        report figures; predict_image() runs the whole pipeline on one image
   plots.py            PR and false-alarm curves, operating points, gain and SHAP importance
+  failures.py         failure galleries, error sources (Stage 1 or 2)
+  uncertainty.py      confidence intervals by tower, per-tower table
   demo.py             live demo window (tkinter): pick a photo, see each candidate's decision, click for why
 scripts/
   download_pyro_sdis.py
@@ -60,6 +81,7 @@ splits/manifest.csv   which image is in which split (committed once created)
 notebooks/colab_runner.ipynb   thin runner for Colab
 docs/deneyler.md      experiment log: every number in the report comes from here
 docs/kaynak-notlari.md  sources behind the design choices and our own small checks
+docs/report/, docs/slides/   report and presentation drafts
 tests/                pytest, runs without data or GPU
 ```
 
@@ -129,6 +151,8 @@ python src/train_lgbm.py --ablation           # every feature group in / out, th
 python src/evaluate.py
 python src/plots.py                          # curves, operating points, importance, SHAP
 python src/visualize.py --predictions 12 --dip-panel-auto 4   # figures/predictions, figures/dip_panel
+python src/failures.py                       # failure galleries; fill in category in metrics/failure_cases.csv
+python src/uncertainty.py                    # confidence intervals by tower
 python scripts/horizon_check.py              # horizon accuracy on 27 hand-annotated frames
 ```
 

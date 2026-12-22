@@ -101,11 +101,18 @@ okunur. Demodaki "neden?" penceresi aynı değerleri tek kutu için gösterir.
 belirgin biçimde üstünde bitenler atılır. Ufuk bulunamazsa kutu tutulur. Öğrenme yoktur; bu satır,
 öğrenen doğrulayıcının basit bir kurala ne kattığını gösterir.
 
-## 6. Yapılmayan ama okunan fikirler
+## 6. Kule bazlı güven aralığı (`src/uncertainty.py`)
 
-- **Kule bazlı bootstrap güven aralığı.** Aynı kulenin görüntüleri birbirine benzediği için
-  belirsizlik görüntü değil kule bazında örneklenerek hesaplanmalı (küme bootstrap; MacKinnon,
-  Nielsen ve Webb, 2022, arXiv:2205.03285). Test'te 8 Pyro-SDIS kulesi olduğu için aralıklar geniş
-  çıkar. https://arxiv.org/abs/2205.03285
+- MacKinnon, Nielsen ve Webb (2022), arXiv:2205.03285: veri kümelere ayrılıyorsa gözlemler değil
+  kümeler yeniden örneklenir. Güvenilir sonuç için sabit bir küme sayısı eşiği olmadığını, küme
+  büyüklükleri dengesizse etkin sayının daha da düştüğünü yazıyorlar.
+  https://arxiv.org/abs/2205.03285
+
+Karar: Pyro-SDIS kuleleri ve FIgLib siteleri kendi içlerinde yeniden çekilir, bütün yöntemler aynı
+çekilişte hesaplanır (eşleştirilmiş fark). 8 test kulesinden ikisi görüntülerin çoğunu tuttuğu için
+aralık yaklaşıktır; "fark var" demek için kule bazlı tabloya da bakılır.
+
+## 7. Yapılmayan ama okunan fikirler
+
 - **Zamansal süreklilik.** Duman aynı noktada kalıp büyür, bulut kayar. Projenin kapsamı dışında
   (DESIGN.md bölüm 1); raporda gelecek çalışma olarak geçer.
