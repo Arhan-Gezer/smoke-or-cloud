@@ -32,12 +32,15 @@ Ajanlar önce [bölüm 12](#12-ajanlar-için-çalışma-kuralları)'yi okusun.
 pusu dumanla karıştırır. Her yanlış alarm bir operatörün zamanını alır ve sisteme güveni
 azaltır.
 
-**Yaklaşım.** İki aşamalı bir hat:
+**Yaklaşım.** Üç adımlı bir hat:
 
 1. **Aday üretimi (AI).** YOLO11s bilerek düşük bir eşikte çalışır ve "duman olabilir" dediği
    kutuları verir. Amaç dumanı kaçırmamaktır; fazla kutu sorun değildir.
 2. **Doğrulama (DIP + ML).** Her aday kutu için klasik görüntü işleme özellikleri çıkarılır.
    LightGBM bu özelliklerle "gerçek duman / yanlış alarm" kararı verir.
+3. **Kamera hafızası.** Kule kamerası sabittir: yeni bir kutu, aynı yerin birkaç dakika önceki
+   hâliyle karşılaştırılır. Hep orada duran tepe ya da pus alarm vermez, yeni çıkan duman verir
+   (K28, bölüm 5.6). **Projenin ana farkı budur** (22.12.2026).
 
 **Hipotez.** Duman ile bulut, tek bir kutunun içine bakınca birbirine benzer. Ayıran şey çoğu
 zaman bağlamdır: duman yerden yükselir ve kaynağı ufkun altındadır, yarı saydamdır,
@@ -53,12 +56,13 @@ oranını* eşiği ayarlanmış YOLO'ya göre düşürmek. Karşılaştırılan 
 | `yolo_tuned` | YOLO, eşiği `lgbm_train` üzerinde ayarlanmış. **Geçilmesi gereken baz çizgisi** |
 | `verifier_with_conf` | DIP özellikleri + YOLO güveni ile LightGBM |
 | `verifier_dip_only` | Yalnız DIP özellikleriyle LightGBM (DIP'in tek başına katkısı) |
+| `memory_hold` | YOLO + kamera hafızası; yalnız FIgLib dizilerinde ölçülür (bölüm 5.6) |
 
 Doğrulayıcı YOLO'yu geçemezse bu da bir sonuçtur: sayılar olduğu gibi raporlanır, nedeni
 ablasyon ve hata analiziyle açıklanır. Sonucu iyi göstermek için bölme, eşik ya da test seti
 değiştirilmez.
 
-**Kapsam dışı.** Alev tespiti, video ya da zamansal model, gerçek
+**Kapsam dışı.** Alev tespiti, öğrenen video modeli (hafıza kuralı öğrenmesizdir, K28), gerçek
 zamanlı çalışma, yeni veri etiketleme, piksel düzeyinde duman segmentasyonu.
 
 ## 2. Teslim, puanlama ve takvim
@@ -119,6 +123,10 @@ veri (Pyro-SDIS + FIgLib)          splits/manifest.csv (repo'da, sabit)
         ▼
 [Değerlendirme] src/evaluate.py
    test özellikleri + modeller ──► metrics/comparison_table.csv, pr_sweep.csv, ...
+        │
+        ▼
+[Kamera hafızası] src/memory.py
+   FIgLib dizilerindeki adaylar + önceki kareler ──► metrics/memory_table.csv, memory_ci.csv
 ```
 
 Bütün çıktılar `SOC_OUTPUT_DIR` altındadır (Colab'de Drive, yerelde `outputs/`) ve git'e
@@ -304,6 +312,32 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
 | `scripts/make_splits.py` | Bölme üretimi. **Çalıştırılmaz** (bölüm 4.2) |
 | `notebooks/colab_runner.ipynb` | Colab'de adımları sırayla çalıştırır |
 | `tests/` | Sentetik görüntülerle birim testleri. Veri seti gerekmez |
+
+### 5.6 Kamera hafızası: `src/memory.py` (var, #37)
+
+YOLO her kareye tek başına bakar; dumana benzeyen sabit bir tepe her karede yeniden alarm verir.
+Kural (K28), her aday kutu (güven ≥ 0.15) için:
+
+| Adım | Tanım |
+|---|---|
+| hafıza | aynı kameranın önceki 3 karesinde (yaklaşık 12 dakika) kutuyla örtüşen adayların en yüksek güveni; yoksa 0 |
+| yenilik | güven − hafıza |
+| başlama | yenilik ≥ eşik ise alarm başlar |
+| sürdürme | YOLO aynı yerde bir şey görmeye devam ettikçe alarm açık kalır; büyüyen duman kendi hafızasıyla susturulmaz |
+
+- Her dizinin ilk 3 karesi yalnızca hafızayı doldurur; bütün yöntemlerin ölçümünden çıkarılır.
+- **Yalnız FIgLib'de ölçülür.** Gerçek zaman dizisi yalnız orada var; Pyro-SDIS'in dumansız
+  görüntüleri tek kare. Hafıza boşken kural YOLO'nun kendisidir, bu yüzden Pyro sonuçları değişmez.
+- **Eşik seçimi:** 33 site ada göre sıralanır ve birer atlayarak ikiye ayrılır (17 ayar, 16 sınama).
+  Eşik, ayar yarısında "tutuşmadan önce yanlış alarm veren dizi" payı ayarlı YOLO'yu geçmeyen en
+  düşük değerdir. Sonuç sınama yarısından okunur. `splits/manifest.csv` değişmez.
+- **Ölçüler:** tutuşmadan önce alarm veren kare ve dizi payı; tutuşmadan sonra alarm veren kare payı;
+  ilk alarmı 5, 10, 20 ve 40 dakika içinde gelen yangın payı. Aralıklar siteler çekilerek (K26).
+- FIgLib'de kutu yok: tutuşmadan sonra sabit bir tepeye verilen alarm da "tespit" sayılır. Bu,
+  hafızasız yöntemlerin lehinedir.
+- `yolo_hold` satırı yalnızca sürdürmenin etkisini, `memory` satırı yalnızca hafızanın etkisini gösterir.
+- Figürler: `memory_curve.png` (yakalanan yangın ve yanlış alarm), `memory_timeline.png` (107 yangının
+  hepsi, dakika dakika).
 
 ## 6. Planlanan işler: teknik tasarım
 
@@ -497,8 +531,8 @@ Figürler `outputs/figures/` altına, tek komutla yeniden üretilebilir biçimde
 | # | İş | Durum |
 |---|---|---|
 | 35 | Kural tabanlı baz çizgisi: "tamamen ufkun üstündeki adayları reddet". Makine öğrenmesinin basit kurala göre ne kattığını gösterir | Yalnızca 21 Ara akşamı vakit kalırsa |
-| 36 | Aday kırpıntılarında küçük CNN (MobileNetV3) ile karşılaştırma | Kesildi (20.12.2026): en az bir gün ve GPU ister |
-| 37 | Zamansal fark özelliği: aynı kameranın ardışık kareleri arasında kutu içi fark enerjisi | Kesildi (20.12.2026) |
+| 36 | Aday kırpıntılarında küçük CNN; DIP özellikleriyle birlikte ve tek başına | Yeniden açıldı (22.12.2026): önce `lgbm_train`'de ölçülür, kazancı varsa girer |
+| 37 | Kamera hafızası: aynı kameranın önceki kareleriyle karşılaştırma | Yeniden açıldı ve yazıldı (22.12.2026): bölüm 5.6, K28 |
 
 **Canlı demo (#30) kapsamdadır ve önemlidir; yetiştiği sürece yapılır** (20.12.2026 kararı).
 Sunumda seçilmiş 3–4 sahnede sistem canlı çalıştırılır: YOLO'nun adayları ve doğrulayıcının
@@ -588,8 +622,8 @@ takvime bakın.
 | 33 | Prova ve `presentation.pdf` | sunum | M5 | #29 bitince | §7 |
 | 34 | Teslim paketi (zip) | yönetim | M5 | #32, #33 bitince | §2 |
 | 35 | Kural tabanlı baz çizgisi | deney, opsiyonel | — | vakit kalırsa | §6.9 |
-| 36 | ~~Küçük CNN karşılaştırması~~ kesildi | deney, opsiyonel | — | — | §6.9 |
-| 37 | ~~Zamansal fark özelliği~~ kesildi | özellik, opsiyonel | — | — | §6.9 |
+| 36 | Küçük CNN doğrulayıcı (yeniden açıldı) | deney | M3 | #37 bitince | §6.9 |
+| 37 | Kamera hafızası (yeniden açıldı) | deney | M3 | #20 bitince | §5.6, K28 |
 
 GitHub etiketleri: `alan:yonetim`, `alan:pipeline`, `alan:ozellik`, `alan:deney`, `alan:rapor`,
 `alan:sunum`, `opsiyonel`.
@@ -630,6 +664,7 @@ Bu kararlar ekipçe konuşulmadan değiştirilmez.
 | K25 | Tabloya öğrenmesiz bir satır eklenir: `rule_horizon` = ayarlı YOLO + "alt kenarı ufkun üstünde kalan kutuyu at" (22.12.2026, #35) | "Makine öğrenmesi basit bir kurala ne katıyor?" sorusunun cevabı. Kural elle yazılmıştır ve ayarlanan bir eşiği yoktur; ufuk bulunamazsa YOLO'ya uyar |
 | K26 | Belirsizlik kule ve site bazında örneklenerek verilir (`src/uncertainty.py`): 2000 çekiliş, %95 aralık, ayarlı YOLO'ya göre eşleştirilmiş fark; ayrıca ana doğrulayıcı ile YOLO aynı recall'da (0.50) karşılaştırılır (22.12.2026) | Aynı kulenin görüntüleri bağımsız değil; görüntü bazlı aralık sahte bir kesinlik verirdi. Test'te 8 Pyro kulesi olduğu için aralık yaklaşıktır ve muhtemelen dardır; kule bazlı tabloyla birlikte okunur |
 | K27 | Tabloya `verifier_equal_recall` eklenir: ana doğrulayıcı, `lgbm_train`'de ayarlı YOLO kadar duman bulan en yüksek eşikle (22.12.2026) | Projenin sorusu "aynı dumanı bulurken daha az yanlış alarm". Kademeli karar bunu ölçemez: `t_conf` ayarlı YOLO eşiğiyle aynı çıkınca yalnızca kutu ekler, YOLO'nun alarmını hiç silmez. Eşik test'ten değil eğitim kulelerinden seçilir. **Kural, 35 özellikli koşunun test sonucu görüldükten sonra yazıldı; raporda böyle belirtilir.** Demo ve figürler `--decision equal_recall` ile bu kuralı kullanabilir |
+| K28 | Projenin ana farkı kamera hafızasıdır (`src/memory.py`): önceki 3 karede aynı yerde duran şey alarm başlatmaz, başlayan alarm YOLO orayı gördükçe sürer (22.12.2026, #37) | Tek kareye bakan doğrulayıcı ayarlı YOLO'yu F1'de belirgin geçemedi (38 özellikli koşu: fark sıfırdan ayrılmıyor). FIgLib'de ayarlı YOLO'nun tutuşma öncesi yanlış kutularının %84'ü daha önceki bir karede de aynı yerdeydi. **Kural ilk test sonuçları görüldükten sonra eklendi; raporda böyle belirtilir.** Kare sayısı (3) ve kural ayar sitelerinde seçildi. Sürdürme adımı, sürdürmesiz sürümün sınama sitelerindeki sonuçları görüldükten sonra eklendi; ekleme kararı ve eşiği ayar sitelerinden geldi |
 
 ## 10. Açık kararlar
 
@@ -662,8 +697,8 @@ Ana doğrulayıcı ve kademeli karar 22.12.2026'da eklendi (K22, K23).
 - **Veri dengesizliği.** Görsellerin %87'si 7 kulede (bölüm 4.2).
 - **Küçük adaylar düşüyor.** 4 pikselden küçük adaylar özellik aşamasında tablodan çıkar ve
   bütün yöntemlerin değerlendirmesinden kaybolur. Sayısı raporlanmalı.
-- **Takvim.** 16–20 Aralık arasında ilerleme olmadı, iki iş günü kaldı (bölüm 2). 21 Aralık'tan
-  sonra yeni özellik eklenmez. Sunum ve rapor notun %80'idir; yazı işleri sonuç beklemeden
+- **Takvim.** 16–20 Aralık arasında ilerleme olmadı, iki iş günü kaldı (bölüm 2). "21 Aralık'tan
+  sonra yeni özellik yok" kuralı 22.12.2026'da ekip kararıyla K28 ve #36 için esnetildi. Sunum ve rapor notun %80'idir; yazı işleri sonuç beklemeden
   başlar.
 
 ## 12. Ajanlar için çalışma kuralları

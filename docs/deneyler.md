@@ -17,6 +17,76 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
 
 ## Kayıtlar
 
+### 2026-12-22 akşam · Kamera hafızası (#37, K28)
+- **Durum:** geçerli. CNN doğrulayıcı (#36) ya da 1280 girdi eklenirse adaylar değişir ve yeniden koşulur.
+- **Commit:** `ozellik/kamera-hafizasi` dalı; girdi bir alttaki koşunun `test_predictions.csv` dosyası
+- **Komut:** `python src/memory.py`
+- **Ayar:** hafıza 3 kare; eşik 17 ayar sitesinde seçildi, sonuç 16 sınama sitesinden okunur
+- **Çalıştıran ve ortam:** yerel, GPU gerekmez (kayıtlı tahminler üzerinde)
+- **Tam çıktı:** [loglar/2026-12-22_kamera_hafizasi.txt](loglar/2026-12-22_kamera_hafizasi.txt)
+- **Sonuç:** (sınama siteleri: 16 site, 107 yangın; tutuşmadan önce 733 kare)
+  ```
+  yöntem                eşik   yanlış alarmlı kare   yanlış alarmlı dizi   sonra alarm veren kare   10 dk   40 dk
+  yolo_tuned            0.32                 0.184                 0.377                    0.476   0.673   0.813
+  yolo_hold             0.32                 0.226                 0.377                    0.553   0.673   0.813
+  memory                0.18                 0.055                 0.274                    0.157   0.607   0.850
+  memory_hold           0.18                 0.091                 0.274                    0.466   0.645   0.860
+
+  memory_hold - yolo_tuned, siteler çekilerek %95 aralık
+    yanlış alarmlı kare      -0.093 [-0.165, -0.017]   sıfırdan ayrılıyor
+    yanlış alarmlı dizi      -0.104 [-0.204, -0.011]   sıfırdan ayrılıyor
+    sonra alarm veren kare   -0.010 [-0.070, +0.050]   fark belirsiz
+    10 dakikada bulunan      -0.028 [-0.103, +0.058]   fark belirsiz
+    40 dakikada bulunan      +0.047 [-0.016, +0.116]   fark belirsiz
+  ```
+- **Yorum:**
+  - Sınama sitelerinde yanlış alarmlı kare 135'ten 67'ye indi; bulunan yangınlarda belirgin bir fark yok.
+    Ayarlı YOLO'ya karşı ilk belirgin kazanç budur.
+  - Nedeni: ayarlı YOLO'nun tutuşma öncesi yanlış kutularının %84'ü (320'nin 269'u, 33 sitenin hepsi)
+    daha önceki bir karede de aynı yerdeydi.
+  - Sürdürme olmadan (`memory`) büyüyen duman kendi hafızasıyla susuyor: tutuşmadan sonra alarm veren
+    kare %47.6'dan %15.7'ye düşüyor. Sürdürme bunu geri getiriyor.
+  - İlk 5 dakikada hafızalı sistem biraz geride (0.514'e karşı 0.458), aralık sıfırı içeriyor.
+  - FIgLib'de kutu yok: tutuşmadan sonra sabit bir tepeye verilen alarm da tespit sayılıyor. Bu YOLO'nun
+    lehine.
+  - Kural ilk test sonuçları görüldükten sonra eklendi. Sürdürmesiz sürüm sınama sitelerinde birkaç
+    eşikle ölçüldü, sürdürme ondan sonra ayar sitelerine bakılarak eklendi. Raporda ikisi de yazılacak.
+
+### 2026-12-22 akşam · 38 özellik, iletim haritasıyla (#12, #18–#23)
+- **Durum:** geçerli, ama son sayılar değil: #36 ya da 1280 girdi eklenirse yeniden koşulacak.
+- **Commit:** `df2620e` (çıktıda commit satırı yok; 38 özellik ve `verifier_equal_recall` bu sürümde geldi)
+- **Komut:** `dip_features.py`, `train_lgbm.py --ablation`, `evaluate.py`, `plots.py`, `visualize.py` (iki karar
+  kuralıyla), `failures.py`, `uncertainty.py`, `feature_check.py --module haze` ve `--module sky`
+- **Ayar:** varsayılan; adaylar 2026-12-21 YOLO koşusundan
+- **Çalıştıran ve ortam:** Arhan, Colab
+- **Tam çıktı:** [loglar/2026-12-22_stage2_38_ozellik.txt](loglar/2026-12-22_stage2_38_ozellik.txt)
+- **Sonuç:** (seçilmiş satırlar)
+  ```
+  Main verifier: drop_geometry (out-of-fold box F1 0.7358, AUC 0.7482; yolo_conf AUC 0.7553)
+  Cascade: keep if yolo_conf >= 0.32 or prob >= 0.5
+  Equal recall: keep if prob >= 0.21
+
+  test                      TP    FP    FN       P       R      F1  FAR FIgLib  FAR Pyro  tespit FIgLib
+  yolo_low                1300  1814   749  0.4175  0.6345  0.5036      0.3792    0.5369         0.6689
+  yolo_tuned (0.32)       1027   776  1022  0.5696  0.5012  0.5332      0.1589    0.3353         0.4742
+  rule_horizon            1001   700  1048  0.5885  0.4885  0.5339      0.1400    0.3014         0.3940
+  verifier_main (0.17)    1226  1316   823  0.4823  0.5983  0.5341      0.2560    0.4172         0.5575
+  cascade                 1028   776  1021  0.5698  0.5017  0.5336      0.1589    0.3353         0.4742
+  verifier_equal_recall   1157  1067   892  0.5202  0.5647  0.5415      0.2100    0.3613         0.5054
+
+  recall 0.50'de doğrulayıcı - YOLO:
+      FAR Pyro -0.080 [-0.106, -0.044]   FAR FIgLib -0.031 [-0.059, -0.011]   tespit FIgLib -0.081 [-0.116, -0.052]
+  only_haze AUC 0.5620 (iki özellikle 0.571, beşle 0.562)
+  ```
+- **Yorum:**
+  - Kademeli karar ayarlı YOLO'ya indi: test'te yalnızca bir kutu fazla tutuyor. `t_prob` 0.50'ye çıktığı
+    için doğrulayıcı neredeyse hiç kutu ekleyemiyor.
+  - `verifier_equal_recall` F1'i 0.008 yukarıda ama aralık sıfırı içeriyor [-0.035, +0.043]; FIgLib'de yanlış
+    alarmı da artırıyor. Eğitim kulelerinde eşitlenen recall test'te eşit çıkmadı (0.565'e karşı 0.501).
+  - İletim haritası tek başına ayırt etmiyor ve genel sonucu iyileştirmiyor. Rapora "denedik, katkısı yok"
+    diye girer.
+  - Tek kareye bakan doğrulayıcıyla ayarlı YOLO belirgin geçilemedi. K28 bu yüzden eklendi.
+
 ### 2026-12-22 öğle · Hata vakaları ve kule bazlı güven aralığı, 35 özellik (#13, #23)
 - **Durum:** geçerli, ama son sayılar değil: iletim haritası (#12) eklenince Aşama 2 yeniden koşulacak.
 - **Commit:** `9062990`

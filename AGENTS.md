@@ -7,7 +7,8 @@ Yapay zekâ ajanları (Claude Code, Codex, Cursor vb.) için talimatlar. İnsanl
 
 COMP 4360 final projesi, "Duman mı Bulut mu". Kule kamerası görüntülerinde YOLO11s düşük
 eşikle duman adayları üretir; her aday kutu klasik görüntü işleme özellikleri ve LightGBM ile
-"gerçek duman / yanlış alarm" diye doğrulanır. Teslim 23.12.2026 23:59, sunum 24.12.2026.
+"gerçek duman / yanlış alarm" diye doğrulanır. Kamera hafızası (`src/memory.py`)
+öncesinde de aynı yerde duran şey için alarm verilmesini önler. Teslim 23.12.2026 23:59, sunum 24.12.2026.
 
 ## İşe başlamadan önce oku
 

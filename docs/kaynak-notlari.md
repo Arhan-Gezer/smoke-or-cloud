@@ -129,5 +129,42 @@ yaklaşık 25 ms.
 
 ## 8. Yapılmayan ama okunan fikirler
 
-- **Zamansal süreklilik.** Duman aynı noktada kalıp büyür, bulut kayar. Projenin kapsamı dışında
-  (DESIGN.md bölüm 1); raporda gelecek çalışma olarak geçer.
+- **Zamansal süreklilik.** 22.12.2026'da kapsama alındı ve yazıldı: `src/memory.py`, DESIGN.md bölüm 5.6 ve K28.
+
+## 9. Kamera hafızası (`src/memory.py`, #37)
+
+- Dewangan ve ark. (2022), SmokeyNet: FIgLib'i tanıtan makale. Sabit kameranın ardışık karelerini öğrenen
+  bir ağla (CNN, LSTM ve görüntü dönüştürücü) birlikte kullanır. https://arxiv.org/abs/2112.08598
+- arXiv:2311.10116: şimdiki kareyi iki dakika önceki kareyle birleştirip ağa verir.
+  https://arxiv.org/abs/2311.10116
+
+Zaman bilgisini ilk kullanan biz değiliz; bizim farkımız eğitim gerektirmeyen, dedektörün kutuları
+üzerinde çalışan ve açıklanabilen bir kural olması. Sonuçlarımız o makalelerdekilerle doğrudan
+karşılaştırılamaz: kareler, bölmeler ve ölçüler farklı.
+
+## 10. Bu işte normal başarı ne? (22.12.2026 taraması)
+
+FIgLib'de kare düzeyinde sonuçlar. Hepsi FIgLib'in kendi kareleriyle eğitilmiş; bizim YOLO FIgLib'i hiç görmedi.
+
+| Sistem | Doğruluk | F1 | Kesinlik | Recall |
+|---|---|---|---|---|
+| SmokeyNet, 2 kare (arXiv:2112.08598) | %83.5 | %82.6 | %89.8 | %76.5 |
+| Faster R-CNN, tek kare (aynı makale) | %71.6 | %66.9 | %81.3 | %56.9 |
+| İnsan, 62 görüntü (aynı makale) | %78.5 | %82.8 | %93.5 | %74.4 |
+| Bizim ayarlı YOLO (22.12 koşusu, bütün kareler) | %65.8 | %58.1 | %74.9 | %47.4 |
+
+- **Başka veriye geçince düşüş normal.** Umirzakova ve Muksimova (2026), Sensors 26(19):6020: FIgLib'de eğitilen
+  YOLO11, PyroNear-2025'te %63.8, SKLFS-WildFire'da %59.5 recall veriyor.
+- **Olay düzeyi.** ecoevorxiv 11915: 170 bin kareyle (FIgLib 2016–2021 dahil) eğitilen RT-DETR-L, 2023–2025'in 144
+  dizisinden 111'inde dumanı buluyor (%77), ortalama 7.0 dakikada; 6 yanlış alarm.
+- Pyronear'ın yayımladığı YOLO11s 1024 piksel ve 50 epoch ile eğitilmiş (bizimki 640 ve 25).
+  https://huggingface.co/pyronear/yolo11s_sensitive-detector
+- **Zaman bilgisi işe yarıyor.** PyroNear2025 (arXiv:2402.05349): çok düşük eşikli (0.01) dedektörün kutularını
+  art arda karelerle doğrulamak recall'u 0.775'ten 0.853'e çıkarıyor, kesinlik 0.805'ten 0.793'e iniyor.
+  Pyronear'ın yeni modeli kutuları zamanda bağlayıp DINOv2 ile sınıflandırıyor.
+- **Klasik arka plan çıkarma da katkı veriyor.** SmokeyNet'in küçük sürümüne MOG2 kanalı eklenince F1 80.7'den
+  82.7'ye çıkıyor.
+- Sensors 2026 makalesinin dört işareti: beklenenden sapma, opaklık artışı, hareket tutarlılığı, kalıcılık.
+
+Bizim sayılarla bire bir karşılaştırma yapılamaz: test dizileri, kare aralığı (bizde yaklaşık 4 dakika) ve
+eğitim verisi farklı.
