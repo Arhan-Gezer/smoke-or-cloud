@@ -1,6 +1,7 @@
 """Camera memory: a fixed camera should not raise an alarm for something it has already seen.
 
-    python src/memory.py
+    python src/memory.py --collect    # once per YOLO model: weak boxes and pixel change (needs the frames)
+    python src/memory.py              # tuning, tables, figures
 
 YOLO looks at every frame alone, so a hill or a haze bank that resembles smoke raises the same
 false alarm again and again. A watchtower camera does not move: it can compare a new box with
@@ -13,6 +14,11 @@ The rule, for each candidate box (YOLO confidence >= 0.15):
   start    an alarm starts when novelty >= threshold
   hold     a running alarm stays on while YOLO still sees something at that place, so growing
            smoke is not silenced by its own memory
+Two additions (K29), both chosen on the tuning sites:
+  weak boxes    boxes under 0.15 never start an alarm, but they are remembered (from WEAK_MEMORY)
+                and they keep a running alarm on (from WEAK_HOLD)
+  pixel change  an alarm starts only when the inside of the box changed at least PIXEL_RATIO times
+                as much as its surroundings since the last frames (src/motion.py)
 The first MEMORY_FRAMES frames only fill the memory. They are left out for every method.
 
 FIgLib has no boxes, so after ignition any alarm counts as a detection, also one on a hill. This
@@ -21,15 +27,20 @@ helps the methods without memory, not ours.
 Measured on FIgLib only: its 40 minutes before and after ignition are the only real sequences
 in our data. The smoke-free Pyro-SDIS images are single frames, there is nothing to remember.
 
-Tuning: the FIgLib sites are split into two halves (sorted by name, every second one). The
+Tuning: the FIgLib sites are split into two halves (sorted by name, every second one). Every
 threshold is chosen on the tuning half and the result is read on the other half. The rule was
-added after the first test results were known; the report has to say so.
+added after the first test results were known; the report has to say so. Two settings:
+  as_yolo   as many sequences with a false alarm as the tuned YOLO has on the tuning sites
+  budget    at most BUDGET of the sequences with a false alarm; YOLO gets its own threshold for
+            this too, so the methods are compared at the same number of false alarms
 
 Compared methods:
   yolo_tuned   an alarm on every box with confidence >= the threshold tuned on lgbm_train
   yolo_hold    the same, and a running alarm is held (what holding alone does)
   memory       the novelty rule without holding
-  memory_hold  the full rule
+  memory_hold  novelty and holding: the final system (FINAL, DESIGN.md K32)
+  memory_weak  the same with weak boxes
+  memory_full  weak boxes and pixel change; helped the first YOLO, no clear gain with the 1024 px one
 
 Writes metrics/memory_table.csv, metrics/memory_ci.csv, metrics/memory_curve.csv,
 metrics/memory.json, figures/memory_curve.png and figures/memory_timeline.png.
@@ -37,18 +48,27 @@ metrics/memory.json, figures/memory_curve.png and figures/memory_timeline.png.
 import argparse
 import json
 
+import cv2
 import numpy as np
 import pandas as pd
 
-from config import FIGURES_DIR, METRICS_DIR, RANDOM_SEED
+from config import (DATA_DIR, FEATURES_DIR, FIGURES_DIR, METRICS_DIR, RANDOM_SEED, YOLO_CONF_THRESHOLD, YOLO_IMG_SIZE,
+                    YOLO_IOU_NMS)
 from evaluate import seconds_from_ignition
-from yolo_detector import load_manifest
+from motion import pixel_change, registration_gray, shift_between
+from yolo_detector import BEST_WEIGHTS, load_manifest
 
 MEMORY_FRAMES = 3      # FIgLib frames are about 4 minutes apart, so the memory is about 12 minutes
 THRESHOLD_GRID = np.round(np.arange(0.01, 0.81, 0.01), 2)
 WITHIN_MIN = (5, 10, 20, 40)
 TUNING, HELD_OUT = "tuning", "held_out"
-METHODS = ("yolo_tuned", "yolo_hold", "memory", "memory_hold")
+METHODS = ("yolo_tuned", "yolo_hold", "memory", "memory_hold", "memory_weak", "memory_full")
+WEAK_METHODS = ("memory_weak", "memory_full")      # these read the table with the weak boxes
+FINAL = "memory_hold"
+WEAK_CONF, WEAK_MEMORY, WEAK_HOLD = 0.05, 0.05, 0.10
+PIXEL_RATIO = 1.2
+BUDGET = 0.10
+WEAK_FILE = "figlib_memory.csv"
 METRICS = ("false_frames", "false_sequences", "smoke_frames") + tuple(f"found_{m}min" for m in WITHIN_MIN)
 
 
@@ -75,10 +95,11 @@ def overlapping(box, boxes):
     return ((boxes[:, 0] < box[2]) & (boxes[:, 2] > box[0]) & (boxes[:, 1] < box[3]) & (boxes[:, 3] > box[1]))
 
 
-def add_memory(candidates, frames, score="yolo_conf", n_frames=MEMORY_FRAMES):
+def add_memory(candidates, frames, score="yolo_conf", n_frames=MEMORY_FRAMES, hold_from=0.0):
     """Candidates of the sequences with `memory`, `novelty` and `before` (row numbers of the
-    candidates at the same place in the previous frame, needed for holding an alarm)."""
-    keep = ["rel_path", "x1", "y1", "x2", "y2", score]
+    candidates at the same place in the previous frame, needed for holding an alarm; empty for a
+    box weaker than hold_from, which cannot keep an alarm on)."""
+    keep = ["rel_path", "x1", "y1", "x2", "y2", score] + [c for c in ("pixel_change",) if c in candidates]
     t = candidates[keep].merge(frames[["rel_path", "sequence", "position"]], on="rel_path")
     t = t.sort_values(["sequence", "position"], kind="mergesort").reset_index(drop=True)
     boxes, scores = t[["x1", "y1", "x2", "y2"]].to_numpy(dtype=float), t[score].to_numpy(dtype=float)
@@ -90,7 +111,8 @@ def add_memory(candidates, frames, score="yolo_conf", n_frames=MEMORY_FRAMES):
             old = old[overlapping(boxes[i], boxes[old])]
             if len(old):
                 memory[i] = scores[old].max()
-            before[i] = old[t["position"].to_numpy()[old] == p - 1]
+            if scores[i] >= hold_from:
+                before[i] = old[t["position"].to_numpy()[old] == p - 1]
     return t.assign(memory=memory, novelty=scores - memory, before=before)
 
 
@@ -112,7 +134,72 @@ def decide(table, method, threshold, score="yolo_conf", n_frames=MEMORY_FRAMES):
         raise ValueError(f"unknown method {method!r}")
     value = table["novelty"] if method.startswith("memory") else table[score]
     start = (value >= threshold).to_numpy() & (table["position"] >= n_frames).to_numpy()
-    return hold_alarms(start, table["before"].tolist()) if method.endswith("hold") else start
+    if method in WEAK_METHODS:
+        start &= (table[score] >= YOLO_CONF_THRESHOLD).to_numpy()
+    if method == "memory_full":
+        start &= (table["pixel_change"] >= PIXEL_RATIO).to_numpy()
+    return start if method in ("yolo_tuned", "memory") else hold_alarms(start, table["before"].tolist())
+
+
+# --- weak boxes and pixel change (needs the frames and the YOLO weights) ------------------------------
+
+def boxes_with_change(frames, model):
+    """One list of box rows per frame of a single sequence, in time order.
+
+    frames yields (rel_path, image). Boxes that may start an alarm (confidence >= 0.15) get their
+    pixel change against the last MEMORY_FRAMES frames. The demo uses this generator as well.
+    """
+    past = []        # (frame, registration image) of the last MEMORY_FRAMES frames
+    for rel_path, img in frames:
+        boxes = model.predict(source=img, conf=WEAK_CONF, iou=YOLO_IOU_NMS, imgsz=YOLO_IMG_SIZE, verbose=False)[0].boxes
+        gray, usable = registration_gray(img), [(o, g) for o, g in past if o.shape == img.shape]
+        shifts, rows = None, []
+        for box, conf in zip(boxes.xyxy.cpu().numpy().tolist(), boxes.conf.cpu().numpy().tolist()):
+            change = np.nan
+            if conf >= YOLO_CONF_THRESHOLD and usable:
+                shifts = shifts or [shift_between(gray, g, img.shape) for _, g in usable]
+                change = pixel_change(img, [o for o, _ in usable], box, shifts)
+            rows.append({"rel_path": rel_path, "x1": box[0], "y1": box[1], "x2": box[2], "y2": box[3],
+                         "yolo_conf": float(conf), "pixel_change": change})
+        past = (past + [(img, gray)])[-MEMORY_FRAMES:]
+        yield rows
+
+
+def read_frame(rel_path):
+    img = cv2.imread(str(DATA_DIR / rel_path))
+    if img is None:
+        raise FileNotFoundError(f"cannot read {DATA_DIR / rel_path}")
+    return img
+
+
+def collect(model=None):
+    """Run YOLO at WEAK_CONF on the FIgLib frames and measure the pixel change of every box that
+    may start an alarm. Writes features/figlib_memory.csv."""
+    from tqdm import tqdm
+    if model is None:
+        from ultralytics import YOLO
+        model = YOLO(str(BEST_WEIGHTS))
+    frames, rows = figlib_frames(load_manifest("test")), []
+    for _, sequence in tqdm(frames.groupby("sequence"), desc="Weak boxes and pixel change"):
+        for found in boxes_with_change(((p, read_frame(p)) for p in sequence["rel_path"]), model):
+            rows += found
+    out = pd.DataFrame(rows, columns=["rel_path", "x1", "y1", "x2", "y2", "yolo_conf", "pixel_change"])
+    FEATURES_DIR.mkdir(parents=True, exist_ok=True)
+    out.to_csv(FEATURES_DIR / WEAK_FILE, index=False)
+    print(f"{len(out)} boxes, {int((out['yolo_conf'] >= YOLO_CONF_THRESHOLD).sum())} of them can start an alarm -> {FEATURES_DIR / WEAK_FILE}")
+    return out
+
+
+def build_tables(frames, candidates, weak=None):
+    """{"strong": boxes from 0.15 on, "weak": all boxes with their pixel change} with their memory."""
+    tables = {"strong": add_memory(candidates, frames)}
+    if weak is not None:
+        tables["weak"] = add_memory(weak[weak["yolo_conf"] >= WEAK_MEMORY], frames, hold_from=WEAK_HOLD)
+    return tables
+
+
+def table_for(tables, method):
+    return tables["weak" if method in WEAK_METHODS else "strong"]
 
 
 # --- measuring -------------------------------------------------------------------------------------
@@ -190,8 +277,8 @@ def site_intervals(tables, baseline="yolo_tuned", draws=2000, seed=RANDOM_SEED):
 
 # --- figures ---------------------------------------------------------------------------------------
 
-CURVES = (("yolo_tuned", "YOLO alone", "#257de0", "-"), ("yolo_hold", "YOLO, alarm held", "#6a4ce2", "-."),
-          ("memory_hold", "YOLO + camera memory", "#f47230", "-"))
+CURVES = (("yolo_tuned", "YOLO alone", "#257de0", "-"), ("memory_hold", "YOLO + camera memory", "#6a4ce2", "-."),
+          ("memory_full", "+ weak boxes and pixel change", "#f47230", "-"))
 
 
 def plot_curve(curve, chosen, path):
@@ -202,6 +289,8 @@ def plot_curve(curve, chosen, path):
                                           ("false_sequences", "Sequences with a false alarm before ignition"))):
         for method, name, colour, style in CURVES:
             c = curve[curve["method"] == method].sort_values("threshold")
+            if c.empty:
+                continue
             ax.plot(c[column], c["found_10min"], style, color=colour, linewidth=2, label=name)
             if method in chosen:
                 ax.plot(chosen[method][column], chosen[method]["found_10min"], "o", color=colour, markersize=9,
@@ -220,17 +309,17 @@ def plot_curve(curve, chosen, path):
     print(f"figure -> {path}")
 
 
-def plot_timeline(frames, table, decisions, path):
-    """Every held-out sequence as one row, every frame with an alarm as one mark. Red marks (before
+def plot_timeline(frames, decisions, path):
+    """decisions: {title: paths of the frames with an alarm}. Every held-out sequence as one row, every frame with an alarm as one mark. Red marks (before
     ignition) are all false. Rows are ordered by the false alarms of the first method."""
     from plots import INK, INK_2, _figure
     f = frames[(frames["half"] == HELD_OUT) & (frames["position"] >= MEMORY_FRAMES)]
-    alarms = {name: set(table.loc[on, "rel_path"]) for name, on in decisions.items()}
+    alarms = {name: set(paths) for name, paths in decisions.items()}
     first = next(iter(alarms))
     order = (f.assign(a=f["rel_path"].isin(alarms[first]) & ~f["has_smoke"].astype(bool))
              .groupby("sequence")["a"].sum().sort_values(kind="mergesort").index)
     row_of = {s: i for i, s in enumerate(order)}
-    fig, axes = _figure(9.6, 5.4, len(alarms))
+    fig, axes = _figure(max(9.6, 4.4 * len(alarms)), 5.4, len(alarms))
     for ax, (name, kept) in zip(axes, alarms.items()):
         a = f[f["rel_path"].isin(kept)]
         smoke = a["has_smoke"].astype(bool)
@@ -255,26 +344,40 @@ def plot_timeline(frames, table, decisions, path):
 
 def main(draws=2000):
     preds = pd.read_csv(METRICS_DIR / "test_predictions.csv")
-    t_yolo = json.loads((METRICS_DIR / "evaluation_report.json").read_text())["yolo_threshold_tuned_on_lgbm_train"]
+    t_yolo = float(json.loads((METRICS_DIR / "evaluation_report.json").read_text())["yolo_threshold_tuned_on_lgbm_train"])
     frames = figlib_frames(load_manifest("test"))
-    table = add_memory(preds[preds["source"] == "figlib"], frames)
-    limit = measure(frames, table, "yolo_tuned", t_yolo, TUNING)["false_sequences"]
-    thresholds = {"yolo_tuned": float(t_yolo), "yolo_hold": choose_threshold(frames, table, "yolo_hold", limit),
-                  "memory": choose_threshold(frames, table, "memory", limit),
-                  "memory_hold": choose_threshold(frames, table, "memory_hold", limit)}
-    rows = [{"half": half, "method": m, "threshold": t, **measure(frames, table, m, t, half)}
-            for half in (TUNING, HELD_OUT) for m, t in thresholds.items()]
-    result = pd.DataFrame(rows)
+    weak_path = FEATURES_DIR / WEAK_FILE
+    if not weak_path.exists():
+        print(f"{weak_path} is missing: run python src/memory.py --collect for the weak boxes and the pixel change")
+    tables = build_tables(frames, preds[preds["source"] == "figlib"], pd.read_csv(weak_path) if weak_path.exists() else None)
+    methods = [m for m in METHODS if "weak" in tables or m not in WEAK_METHODS]
+
+    limit = measure(frames, tables["strong"], "yolo_tuned", t_yolo, TUNING)["false_sequences"]
+    settings = {"as_yolo": {"yolo_tuned": t_yolo}, "budget": {}}
+    for m in methods:
+        for name, share in (("as_yolo", limit), ("budget", BUDGET)):
+            if m not in settings[name]:
+                settings[name][m] = choose_threshold(frames, table_for(tables, m), m, share)
+    result = pd.DataFrame([{"half": half, "setting": name, "method": m, "threshold": t,
+                            **measure(frames, table_for(tables, m), m, t, half)}
+                           for half in (TUNING, HELD_OUT) for name, chosen in settings.items() for m, t in chosen.items()])
     held = frames[frames["half"] == HELD_OUT]
-    ci = site_intervals({m: per_sequence(held, table, decide(table, m, t)) for m, t in thresholds.items()}, draws=draws)
-    curve = pd.DataFrame([{"method": m, "threshold": float(t), **measure(frames, table, m, float(t), HELD_OUT)}
-                          for m, *_ in CURVES for t in THRESHOLD_GRID])
+    parts = []
+    for name, chosen in settings.items():
+        counts = {m: per_sequence(held, table_for(tables, m), decide(table_for(tables, m), m, t)) for m, t in chosen.items()}
+        parts.append(site_intervals(counts, draws=draws).assign(setting=name))
+    ci = pd.concat(parts, ignore_index=True)
+    curve = pd.DataFrame([{"method": m, "threshold": float(t), **measure(frames, table_for(tables, m), m, float(t), HELD_OUT)}
+                          for m, *_ in CURVES if m in methods for t in THRESHOLD_GRID])
+
     METRICS_DIR.mkdir(parents=True, exist_ok=True)
     result.round(4).to_csv(METRICS_DIR / "memory_table.csv", index=False)
     ci.round(4).to_csv(METRICS_DIR / "memory_ci.csv", index=False)
     curve.round(4).to_csv(METRICS_DIR / "memory_curve.csv", index=False)
-    info = {"memory_frames": MEMORY_FRAMES, "thresholds": thresholds,
-            "rule": "lowest threshold on the tuning sites with at most the false-alarm sequences of yolo_tuned",
+    info = {"memory_frames": MEMORY_FRAMES, "final": FINAL, "thresholds": settings, "budget": BUDGET,
+            "weak": {"conf": WEAK_CONF, "memory_from": WEAK_MEMORY, "hold_from": WEAK_HOLD}, "pixel_ratio": PIXEL_RATIO,
+            "rule": "lowest threshold on the tuning sites whose share of sequences with a false alarm stays within "
+                    "that of yolo_tuned (as_yolo) or within the budget",
             "sites": frames.groupby("half")["group"].nunique().to_dict(),
             "sequences": frames.groupby("half")["sequence"].nunique().to_dict(),
             "quiet_frames": {h: int(((g["position"] >= MEMORY_FRAMES) & ~g["has_smoke"].astype(bool)).sum())
@@ -282,17 +385,28 @@ def main(draws=2000):
     (METRICS_DIR / "memory.json").write_text(json.dumps(info, indent=2))
     print(f"FIgLib sites {info['sites']}, sequences {info['sequences']}; the first {MEMORY_FRAMES} frames of each only fill the memory")
     print(result.round(3).to_string(index=False))
-    print("\nHeld-out sites, difference to yolo_tuned with 95 % intervals over whole sites:")
-    print(ci[ci["method"] != "yolo_tuned"].round(3).to_string(index=False))
-    chosen = result[result["half"] == HELD_OUT].set_index("method").to_dict("index")
-    plot_curve(curve, chosen, FIGURES_DIR / "memory_curve.png")
-    plot_timeline(frames, table, {"YOLO alone": decide(table, "yolo_tuned", thresholds["yolo_tuned"]),
-                                  "YOLO + camera memory": decide(table, "memory_hold", thresholds["memory_hold"])},
-                  FIGURES_DIR / "memory_timeline.png")
+    print("\nHeld-out sites, difference to YOLO in the same setting, 95 % intervals over whole sites:")
+    print(ci[ci["method"] != "yolo_tuned"][["setting", "method", "metric", "value", "diff", "diff_low", "diff_high", "clear"]]
+          .round(3).to_string(index=False))
+
+    at = result[result["half"] == HELD_OUT].set_index(["setting", "method"]).to_dict("index")
+    plot_curve(curve, {m: at[("budget", m)] for m, *_ in CURVES if m in methods}, FIGURES_DIR / "memory_curve.png")
+
+    def alarms(name, m):
+        t = table_for(tables, m)
+        return t.loc[decide(t, m, settings[name][m]), "rel_path"]
+    plot_timeline(frames, {f"YOLO alone, confidence >= {t_yolo:.2f}": alarms("as_yolo", "yolo_tuned"),
+                           f"YOLO alone, confidence >= {settings['budget']['yolo_tuned']:.2f}": alarms("budget", "yolo_tuned"),
+                           "Our system, same false-alarm budget": alarms("budget", FINAL)}, FIGURES_DIR / "memory_timeline.png")
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--collect", action="store_true", help="run YOLO on the FIgLib frames first (weak boxes, pixel change)")
     parser.add_argument("--draws", type=int, default=2000, help="bootstrap draws for the intervals")
-    main(parser.parse_args().draws)
+    args = parser.parse_args()
+    if args.collect:
+        collect()
+    else:
+        main(args.draws)

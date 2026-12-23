@@ -17,6 +17,120 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
 
 ## Kayıtlar
 
+### 2026-12-23 · Kırpıntı CNN'i YOLO ile birlikte (#36, K33)
+- **Durum:** geçerli, rapordaki sayılar bunlar.
+- **Commit:** `ozellik/yeni-yolo` dalı; adaylar 1024 piksellik YOLO'dan
+- **Komut:** `python src/crop_cnn.py --train`
+- **Ayar:** ConvNeXt-Tiny, 5 kat (kule), 4 epoch, batch 16, tohum 42
+- **Çalıştıran ve ortam:** Arhan, kendi bilgisayarı (RTX 3060), yaklaşık 20 dakika
+- **Sonuç:**
+  ```
+  lgbm_train kat dışı AUC: YOLO 0.751 | CNN 0.687 | birlikte 0.789      eşik 0.43
+
+  test                 TP   FP   FN      P      R     F1   Pyro YA   FIgLib YA   FIgLib tespit
+  yolo_tuned         1145  656  904  0.636  0.559  0.595     0.182       0.130           0.460
+  yolo_cnn           1177  579  872  0.670  0.574  0.619     0.164       0.106           0.438
+
+  yolo_cnn - yolo_tuned, kuleler çekilerek %95 aralık
+    F1               +0.024 [+0.013, +0.039]   sıfırdan ayrılıyor
+    recall           +0.016 [+0.002, +0.024]   sıfırdan ayrılıyor
+    Pyro YA          -0.018 [-0.036, +0.000]   fark belirsiz
+    FIgLib YA        -0.024 [-0.050, -0.004]   sıfırdan ayrılıyor
+    FIgLib tespit    -0.022 [-0.038, -0.006]   sıfırdan ayrılıyor
+  ```
+- **Yorum:**
+  - Tek fotoğrafta ayarlı YOLO'yu F1'de belirgin geçen ilk yöntem. Bedeli FIgLib'de 2.2 puan daha az tespit.
+  - CNN tek başına YOLO'dan zayıf. Birlikte kullanma kararı `lgbm_train` AUC'sine bakarak verildi, test'e sonra bakıldı.
+  - Aynı ayarla bir gece önce yapılan ilk koşu (ağırlıklar kaydedilmemişti) aynı F1'i verdi: 0.619
+    [+0.013, +0.042]. O koşuda recall farkı belirsiz, Pyro yanlış alarmı farkı belirgindi (-0.022).
+
+### 2026-12-23 · Kamera hafızası, 1024 piksellik YOLO ile (#37, K32)
+- **Durum:** geçerli, rapordaki sayılar bunlar.
+- **Commit:** `ozellik/yeni-yolo` dalı; YOLO bir alttaki koşudan
+- **Komut:** `python src/memory.py --collect` (girdi boyutu 1024), sonra `python src/memory.py`
+- **Ayar:** hafıza 3 kare; eşikler 17 ayar sitesinde seçildi, sonuç 16 sınama sitesinden okunur
+- **Çalıştıran ve ortam:** Arhan, kendi bilgisayarı (RTX 3060)
+- **Tam çıktı:** [loglar/2026-12-23_hafiza_yeni_yolo.txt](loglar/2026-12-23_hafiza_yeni_yolo.txt)
+- **Sonuç:** (107 yangın; `budget`: yanlış alarm veren dizi ayar sitelerinde en çok %10)
+  ```
+  yöntem                   eşik   yanlış alarmlı dizi   yanlış alarmlı kare   sonra alarm veren kare   10 dk   40 dk
+  yolo_tuned (as_yolo)     0.19                 0.311                 0.156                    0.459   0.626   0.822
+  yolo_tuned (budget)      0.44                 0.094                 0.046                    0.310   0.477   0.682
+  memory_hold              0.23                 0.104                 0.031                    0.356   0.561   0.766
+  memory_weak              0.21                 0.094                 0.030                    0.372   0.533   0.710
+  memory_full              0.01                 0.142                 0.040                    0.411   0.551   0.748
+
+  memory_hold - yolo_tuned (budget), siteler çekilerek %95 aralık
+    yanlış alarmlı dizi      +0.009 [-0.048, +0.070]   fark belirsiz
+    10 dakikada bulunan      +0.084 [+0.025, +0.151]   sıfırdan ayrılıyor
+    40 dakikada bulunan      +0.084 [+0.029, +0.149]   sıfırdan ayrılıyor
+  ```
+- **Yorum:**
+  - Hafıza güçlü YOLO'yla da kazandırıyor, ama fark ilk YOLO'dakinden küçük.
+  - Zayıf kutular ve piksel şartı (K29) bu YOLO'yla ek kazanç vermedi; `memory_full` daha çok dizide yanlış alarm
+    veriyor. Son sistem sade hafızadır (K32). **Bu seçim iki sürüm de sınama sitelerinde görüldükten sonra
+    yapıldı;** raporda böyle yazılır ve bütün satırlar gösterilir.
+  - Ayarlı YOLO'nun tutuşma öncesi yanlış kutularının %87'si (277'nin 242'si, 33 site) daha önceki bir karede de
+    aynı yerdeydi.
+
+### 2026-12-22 gece · 1024 piksellik YOLO ve bütün zincir (K31)
+- **Durum:** geçerli, rapordaki sayılar bunlar.
+- **Commit:** `c414783`; girdi boyutu 1024, `YOLO_INCLUDE_NEGATIVES = True`
+- **Komut:** `python src/yolo_detector.py --train --epochs 50 --batch 6`, sonra `dip_features.py`,
+  `train_lgbm.py --ablation`, `evaluate.py`, `plots.py`, `failures.py`, `uncertainty.py`
+- **Çalıştıran ve ortam:** Arhan, kendi bilgisayarı (RTX 3060 Laptop, 6 GB), 2.4 saat eğitim
+- **Tam çıktı:** [loglar/2026-12-22_yolo_1024.txt](loglar/2026-12-22_yolo_1024.txt) ve
+  [loglar/2026-12-22_stage2_yeni_yolo.txt](loglar/2026-12-22_stage2_yeni_yolo.txt)
+- **Sonuç:**
+  ```
+  yolo_train: 4207 images / yolo_val: 742 images     50 epochs completed in 2.418 hours
+                   all        742        533      0.659      0.582      0.562      0.279
+  [lgbm_train] 4956 candidates | true smoke 3962 | false alarm 994   coverage 76.8%
+  [test]       3251 candidates | true smoke 1254 | false alarm 789   coverage 59.8%
+
+  yöntem (test)                     TP   FP   FN      P      R     F1   Pyro YA   FIgLib YA   FIgLib tespit
+  yolo_tuned (conf>=0.19)         1145  656  904  0.636  0.559  0.595     0.182       0.130           0.460
+  rule_horizon                    1111  612  938  0.645  0.542  0.589     0.170       0.118           0.394
+  verifier_main (p>=0.05)         1225  818  824  0.600  0.598  0.599     0.206       0.159           0.491
+  verifier_equal_recall (p>=0.11) 1224  761  825  0.617  0.597  0.607     0.198       0.147           0.480
+  cascade                         1155  663  894  0.635  0.564  0.597     0.182       0.131           0.462
+  ```
+- **Yorum:**
+  - İlk YOLO'ya (640 piksel, 25 epoch) göre F1 0.533'ten 0.595'e çıktı, dumansız Pyro görsellerinde yanlış alarm
+    %33.5'ten %18.2'ye indi. Test'teki yanlış alarm adayları %56 azaldı, kapsama 3.6 puan düştü.
+  - DIP doğrulayıcısı bu YOLO'nun üstüne F1 eklemiyor (cascade farkı +0.003 [-0.001, +0.006]). Aynı recall'da (0.50)
+    Pyro'da yanlış alarmı hâlâ indiriyor: %15.4'ten %12.4'e [-4.2, -2.0]; FIgLib'de fark belirsiz, tespit 4.4 puan az.
+  - `lgbm_train`'deki 994 yanlış alarmın 487'si gerçek dumana kısmen değiyor: konum hatası, bulut değil.
+
+### 2026-12-22 gece · Hafıza: zayıf kutular ve piksel değişimi (#37, K29)
+- **Durum:** geçerli, ama son sayılar değil: 1024 piksellik YOLO ile yeniden ölçüldü (2026-12-23 kaydı).
+- **Commit:** `ozellik/piksel-degisimi` dalı; YOLO 2026-12-21 koşusundan
+- **Komut:** `python src/memory.py`. Zayıf kutular Colab'de (işlemci), piksel değişimi kayıtlı 160×160 kırpıntılardan
+  hesaplandı; bundan sonra `--collect` ikisini de üretir.
+- **Tam çıktı:** [loglar/2026-12-22_hafiza_zayif_kutu_piksel.txt](loglar/2026-12-22_hafiza_zayif_kutu_piksel.txt)
+- **Sonuç:** (sınama siteleri: 16 site, 107 yangın; `budget`: yanlış alarm veren dizi en çok %10, eşikler ayar sitelerinden)
+  ```
+  yöntem          eşik   yanlış alarmlı dizi   yanlış alarmlı kare   sonra alarm veren kare   10 dk   40 dk
+  yolo_tuned      0.58                 0.094                 0.048                    0.234   0.355   0.598
+  memory_hold     0.29                 0.113                 0.033                    0.382   0.514   0.738
+  memory_weak     0.27                 0.132                 0.035                    0.414   0.514   0.710
+  memory_full     0.18                 0.104                 0.044                    0.451   0.579   0.766
+
+  memory_full - yolo_tuned, siteler çekilerek %95 aralık
+    yanlış alarmlı dizi      +0.009 [-0.065, +0.088]   fark belirsiz
+    10 dakikada bulunan      +0.224 [+0.156, +0.310]   sıfırdan ayrılıyor
+    40 dakikada bulunan      +0.168 [+0.079, +0.279]   sıfırdan ayrılıyor
+  ```
+- **Yorum:**
+  - Aynı yanlış alarm düzeyinde 10 dakikada bulunan yangın %35.5'ten %57.9'a çıkıyor.
+  - Farkın tam büyüklüğü YOLO noktasının yerine duyarlı: YOLO eğrisi bu bölgede dik, dizi payı %10.4 olunca
+    10 dakikada bulunan %43'e kadar çıkıyor. Raporda eğri de gösterilecek.
+  - `as_yolo` ayarında (daha çok yanlış alarm) piksel şartı ek kazanç vermiyor; kazanç sıkı eşiklerde.
+  - Opaklık artışı ayırt etmedi, öğrenen küçük modeller basit kuralı geçemedi (ikisi de ayar sitelerinde ölçüldü).
+  - Bilinen zayıflık: YOLO büyüyen dumanda güvenini kaybederse alarm düşüyor ve hafıza dumanı "eski" sayıyor
+    (20241007_Posta3Fire, 33. dakika; alarm 9. dakikada başlamıştı). Alarmı bir iki kare boşlukta da açık tutmak ayar
+    sitelerinde ölçüldü: ilk alarm süreleri değişmedi, yanlış alarmlı kare biraz arttı; eklenmedi.
+
 ### 2026-12-22 akşam · Kamera hafızası (#37, K28)
 - **Durum:** geçerli. CNN doğrulayıcı (#36) ya da 1280 girdi eklenirse adaylar değişir ve yeniden koşulur.
 - **Commit:** `ozellik/kamera-hafizasi` dalı; girdi bir alttaki koşunun `test_predictions.csv` dosyası

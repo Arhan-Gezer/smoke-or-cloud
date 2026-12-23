@@ -1,0 +1,354 @@
+=== 22.12 23:30  smoke-or-cloud\src\dip_features.py
+DIP features (lgbm_train): 100%|██████████| 4956/4956 [07:31<00:00, 10.98it/s]
+[lgbm_train] 4956 candidates x 38 features -> C:\soc\outputs_v2\features\lgbm_train_features.csv
+DIP features (test): 100%|██████████| 3251/3251 [08:29<00:00,  6.39it/s]
+[test] 3251 candidates x 38 features -> C:\soc\outputs_v2\features\test_features.csv
+
+=== 22.12 23:46  smoke-or-cloud\src\train_lgbm.py --ablation
+Ablation: 9 feature groups (color 11, haze 5, edges 5, texture 6, geometry 3, context 1, sky 2, horizon 3, histogram 2), 4956 labelled candidates
+           tag  n_features  folds  threshold  oof_roc_auc  yolo_conf_auc  oof_box_f1  oof_box_precision  oof_box_recall
+     with_conf          39      5       0.05       0.6934         0.7505      0.7686             0.7705          0.7667
+      dip_only          38      5       0.03       0.5605         0.7505      0.7681             0.7680          0.7683
+    drop_color          28      5       0.07       0.6973         0.7505      0.7689             0.7741          0.7638
+    only_color          11      5       0.04       0.5790         0.7505      0.7681             0.7680          0.7683
+     drop_haze          34      5       0.06       0.6938         0.7505      0.7689             0.7722          0.7656
+     only_haze           5      5       0.09       0.5305         0.7505      0.7682             0.7681          0.7683
+    drop_edges          34      5       0.06       0.6969         0.7505      0.7684             0.7721          0.7646
+    only_edges           5      5       0.12       0.5328         0.7505      0.7681             0.7682          0.7681
+  drop_texture          33      5       0.04       0.6969         0.7505      0.7685             0.7696          0.7675
+  only_texture           6      5       0.08       0.5377         0.7505      0.7681             0.7680          0.7683
+ drop_geometry          36      5       0.07       0.7244         0.7505      0.7686             0.7719          0.7652
+ only_geometry           3      5       0.08       0.5526         0.7505      0.7685             0.7688          0.7681
+  drop_context          38      5       0.05       0.7044         0.7505      0.7689             0.7712          0.7667
+  only_context           1      5       0.17       0.5063         0.7505      0.7681             0.7680          0.7683
+      drop_sky          37      5       0.05       0.7060         0.7505      0.7688             0.7710          0.7667
+      only_sky           2      5       0.02       0.4698         0.7505      0.7681             0.7680          0.7683
+  drop_horizon          36      5       0.06       0.7026         0.7505      0.7683             0.7713          0.7652
+  only_horizon           3      5       0.15       0.5262         0.7505      0.7681             0.7680          0.7683
+drop_histogram          37      5       0.05       0.7000         0.7505      0.7689             0.7712          0.7667
+only_histogram           2      5       0.08       0.5215         0.7505      0.7681             0.7680          0.7683
+
+Main verifier: drop_context (out-of-fold box F1 0.7689, AUC 0.7044)
+Cascade: keep if yolo_conf >= 0.19 or prob >= 0.46 | out-of-fold box P 0.7902 R 0.7541 F1 0.7717
+Equal recall: keep if prob >= 0.11 | out-of-fold box P 0.7831 R 0.7513 F1 0.7669 (yolo_tuned at 0.19: P 0.7921 R 0.7493)
+
+=== 22.12 23:48  smoke-or-cloud\src\evaluate.py
+Main verifier (chosen on lgbm_train): drop_context | cascade: keep if yolo_conf >= 0.19 or prob >= 0.46
+TEST: 6389 images | 2049 ground-truth smoke boxes | by source: {'figlib': 3914, 'pyro_sdis': 2475}
+Candidate coverage (recall ceiling): 1225/2049 = 0.5979 | small boxes 373/748 = 0.4987
+Candidates dropped before Stage 2 (box under 4 px or unreadable image): 0 of 3251
+                                                                           method                   key   TP  FP  FN  precision  recall     F1  false_alarm_rate_figlib  negative_images_figlib  false_alarm_rate_pyro_sdis  negative_images_pyro_sdis  detection_rate_unboxed_smoke  unboxed_smoke_images
+                                                            yolo_low (conf>=0.15)              yolo_low 1225 818 824     0.5996  0.5979 0.5987                   0.1594                    1957                      0.2056                        501                        0.4911                  1957
+                                                          yolo_tuned (conf>=0.19)            yolo_tuned 1145 656 904     0.6358  0.5588 0.5948                   0.1298                    1957                      0.1816                        501                        0.4599                  1957
+                              rule_horizon (conf>=0.19 and not above the horizon)          rule_horizon 1111 612 938     0.6448  0.5422 0.5891                   0.1180                    1957                      0.1697                        501                        0.3940                  1957
+                                                      verifier_dip_only (p>=0.03)     verifier_dip_only 1225 818 824     0.5996  0.5979 0.5987                   0.1594                    1957                      0.2056                        501                        0.4911                  1957
+                                                     verifier_with_conf (p>=0.05)    verifier_with_conf 1225 818 824     0.5996  0.5979 0.5987                   0.1594                    1957                      0.2056                        501                        0.4911                  1957
+                                           verifier_main = drop_context (p>=0.05)         verifier_main 1225 818 824     0.5996  0.5979 0.5987                   0.1594                    1957                      0.2056                        501                        0.4911                  1957
+                                    cascade (drop_context: conf>=0.19 or p>=0.46)               cascade 1155 663 894     0.6353  0.5637 0.5974                   0.1308                    1957                      0.1816                        501                        0.4619                  1957
+verifier_equal_recall (drop_context: p>=0.11, recall of yolo_tuned on lgbm_train) verifier_equal_recall 1224 761 825     0.6166  0.5974 0.6068                   0.1472                    1957                      0.1976                        501                        0.4803                  1957
+
+Image-level confusion (rows: method, source):
+               method    source   TP   FN  FP   TN  precision  recall     F1
+             yolo_low pyro_sdis 1350  624 103  398     0.9291  0.6839 0.7879
+             yolo_low    figlib  961  996 312 1645     0.7549  0.4911 0.5950
+             yolo_low       all 2311 1620 415 2043     0.8478  0.5879 0.6943
+           yolo_tuned pyro_sdis 1265  709  91  410     0.9329  0.6408 0.7598
+           yolo_tuned    figlib  900 1057 254 1703     0.7799  0.4599 0.5786
+           yolo_tuned       all 2165 1766 345 2113     0.8625  0.5508 0.6723
+         rule_horizon pyro_sdis 1227  747  85  416     0.9352  0.6216 0.7468
+         rule_horizon    figlib  771 1186 231 1726     0.7695  0.3940 0.5211
+         rule_horizon       all 1998 1933 316 2142     0.8634  0.5083 0.6399
+    verifier_dip_only pyro_sdis 1350  624 103  398     0.9291  0.6839 0.7879
+    verifier_dip_only    figlib  961  996 312 1645     0.7549  0.4911 0.5950
+    verifier_dip_only       all 2311 1620 415 2043     0.8478  0.5879 0.6943
+   verifier_with_conf pyro_sdis 1350  624 103  398     0.9291  0.6839 0.7879
+   verifier_with_conf    figlib  961  996 312 1645     0.7549  0.4911 0.5950
+   verifier_with_conf       all 2311 1620 415 2043     0.8478  0.5879 0.6943
+        verifier_main pyro_sdis 1350  624 103  398     0.9291  0.6839 0.7879
+        verifier_main    figlib  961  996 312 1645     0.7549  0.4911 0.5950
+        verifier_main       all 2311 1620 415 2043     0.8478  0.5879 0.6943
+              cascade pyro_sdis 1276  698  91  410     0.9334  0.6464 0.7638
+              cascade    figlib  904 1053 256 1701     0.7793  0.4619 0.5800
+              cascade       all 2180 1751 347 2111     0.8627  0.5546 0.6751
+verifier_equal_recall pyro_sdis 1346  628  99  402     0.9315  0.6819 0.7874
+verifier_equal_recall    figlib  940 1017 288 1669     0.7655  0.4803 0.5903
+verifier_equal_recall       all 2286 1645 387 2071     0.8552  0.5815 0.6923
+
+FIgLib alarm rate by time since ignition (before_ignition = false alarms):
+window                 before_ignition  0-5 min  5-10 min  10-20 min  20-40 min
+method                                                                         
+yolo_low                        0.1594   0.3612    0.5141     0.5531     0.5041
+yolo_tuned                      0.1298   0.3164    0.4819     0.5235     0.4773
+rule_horizon                    0.1180   0.2687    0.4177     0.4519     0.4070
+verifier_dip_only               0.1594   0.3612    0.5141     0.5531     0.5041
+verifier_with_conf              0.1594   0.3612    0.5141     0.5531     0.5041
+verifier_main                   0.1594   0.3612    0.5141     0.5531     0.5041
+cascade                         0.1308   0.3164    0.4819     0.5259     0.4804
+verifier_equal_recall           0.1472   0.3493    0.5020     0.5457     0.4928
+frames per window: {'before_ignition': 1957, '0-5 min': 335, '5-10 min': 249, '10-20 min': 405, '20-40 min': 968}
+
+Ablation (delta vs with_conf):
+        method  n_features     F1  recall  false_alarm_rate_pyro_sdis  false_alarm_rate_figlib  delta_F1  delta_far_pyro
+     with_conf          39 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+      dip_only          38 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+    drop_color          28 0.6039  0.5979                      0.1996                   0.1507    0.0052          -0.006
+  drop_context          38 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+    drop_edges          34 0.5989  0.5979                      0.2036                   0.1594    0.0002          -0.002
+ drop_geometry          36 0.5989  0.5979                      0.2056                   0.1589    0.0002           0.000
+     drop_haze          34 0.6002  0.5979                      0.2036                   0.1564    0.0015          -0.002
+drop_histogram          37 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+  drop_horizon          36 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+      drop_sky          37 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+  drop_texture          33 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+    only_color          11 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+  only_context           1 0.5983  0.5954                      0.2056                   0.1584   -0.0004           0.000
+    only_edges           5 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+ only_geometry           3 0.6043  0.5979                      0.1996                   0.1502    0.0056          -0.006
+     only_haze           5 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+only_histogram           2 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+  only_horizon           3 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+      only_sky           2 0.5987  0.5979                      0.2056                   0.1594    0.0000           0.000
+  only_texture           6 0.5989  0.5979                      0.2056                   0.1589    0.0002           0.000
+
+=== 22.12 23:48  smoke-or-cloud\src\plots.py
+figure -> C:\soc\outputs_v2\figures\pr_curve.png
+figure -> C:\soc\outputs_v2\figures\far_vs_recall.png
+
+Same recall, every method (highest threshold that still reaches the target):
+        target  target_recall            method  threshold  precision  recall     F1  far_pyro_sdis  far_figlib  figlib_detection
+          0.40         0.4000          yolo_low     0.4114     0.7507  0.4041 0.5254         0.0998      0.0506            0.3189
+          0.40         0.4000     verifier_main     0.4365     0.7771  0.4017 0.5296         0.0838      0.0455            0.2785
+          0.40         0.4000 verifier_dip_only     0.4749     0.6721  0.4012 0.5024         0.0958      0.0879            0.2703
+          0.40         0.4000      rule_horizon     0.3958     0.7629  0.4036 0.5279         0.1018      0.0434            0.2739
+          0.50         0.5000          yolo_low     0.2652     0.6846  0.5032 0.5800         0.1537      0.0930            0.4078
+          0.50         0.5000     verifier_main     0.3153     0.7111  0.5022 0.5887         0.1238      0.0792            0.3633
+          0.50         0.5000 verifier_dip_only     0.3772     0.6538  0.5041 0.5693         0.1337      0.1088            0.3618
+          0.50         0.5000      rule_horizon     0.2407     0.6785  0.5046 0.5788         0.1537      0.0935            0.3633
+cascade_recall         0.5637          yolo_low     0.1838     0.6308  0.5637 0.5954         0.1896      0.1349            0.4645
+cascade_recall         0.5637     verifier_main     0.2323     0.6557  0.5642 0.6065         0.1577      0.1242            0.4369
+cascade_recall         0.5637 verifier_dip_only     0.2958     0.6417  0.5691 0.6032         0.1597      0.1288            0.4200
+cascade_recall         0.5637      rule_horizon     0.1607     0.6188  0.5656 0.5910         0.1796      0.1375            0.4170
+cascade_recall         0.5637           cascade        NaN     0.6353  0.5637 0.5974         0.1816      0.1308            0.4619
+
+figure -> C:\soc\outputs_v2\figures\importance_gain_drop_context.png
+figure -> C:\soc\outputs_v2\figures\shap_mean_abs_drop_context.png
+figure -> C:\soc\outputs_v2\figures\shap_groups_drop_context.png
+
+SHAP, verifier drop_context (direction +: high value -> smoke, -: high value -> false alarm):
+            feature     group  mean_abs_shap  direction  share
+          yolo_conf yolo_conf          0.922      0.946  0.334
+           rel_area  geometry          0.146     -0.799  0.053
+  bottom_to_horizon   horizon          0.115     -0.640  0.042
+            norm_yc  geometry          0.108     -0.368  0.039
+above_horizon_ratio   horizon          0.100     -0.774  0.036
+   glcm_correlation   texture          0.100     -0.756  0.036
+         hsv_v_mean     color          0.095     -0.682  0.035
+     hist_bhatta_hs histogram          0.089     -0.728  0.032
+      laplacian_var     edges          0.087      0.875  0.031
+         lab_l_mean     color          0.076      0.487  0.028
+figure -> C:\soc\outputs_v2\figures\importance_gain_with_conf.png
+figure -> C:\soc\outputs_v2\figures\shap_mean_abs_with_conf.png
+figure -> C:\soc\outputs_v2\figures\shap_groups_with_conf.png
+
+SHAP, verifier with_conf (direction +: high value -> smoke, -: high value -> false alarm):
+            feature     group  mean_abs_shap  direction  share
+          yolo_conf yolo_conf          0.925      0.942  0.340
+           rel_area  geometry          0.138     -0.782  0.051
+  bottom_to_horizon   horizon          0.135     -0.637  0.049
+            norm_yc  geometry          0.117     -0.280  0.043
+   glcm_correlation   texture          0.100     -0.796  0.037
+above_horizon_ratio   horizon          0.093     -0.785  0.034
+         lab_l_mean     color          0.083      0.567  0.030
+     hist_bhatta_hs histogram          0.081     -0.642  0.030
+         hsv_v_mean     color          0.073     -0.683  0.027
+         trans_mean      haze          0.072      0.740  0.026
+figure -> C:\soc\outputs_v2\figures\importance_gain_dip_only.png
+figure -> C:\soc\outputs_v2\figures\shap_mean_abs_dip_only.png
+figure -> C:\soc\outputs_v2\figures\shap_groups_dip_only.png
+
+SHAP, verifier dip_only (direction +: high value -> smoke, -: high value -> false alarm):
+            feature     group  mean_abs_shap  direction  share
+           rel_area  geometry          0.133      0.103  0.068
+            norm_yc  geometry          0.130     -0.295  0.066
+   glcm_correlation   texture          0.123     -0.717  0.062
+  bottom_to_horizon   horizon          0.114     -0.736  0.058
+above_horizon_ratio   horizon          0.098     -0.740  0.050
+         hsv_v_mean     color          0.097     -0.718  0.049
+     hist_chi2_gray histogram          0.076      0.863  0.038
+         lab_l_mean     color          0.074      0.275  0.037
+     hist_bhatta_hs histogram          0.070     -0.656  0.036
+          hsv_h_sin     color          0.068     -0.741  0.034
+
+=== 22.12 23:48  smoke-or-cloud\src\visualize.py --predictions 12 --dip-panel-auto 4
+12 prediction figures -> C:\soc\outputs_v2\figures\predictions (verifier: drop_context, cascade)
+DIP panel -> C:\soc\outputs_v2\figures\dip_panel\smoke_force-06_cabanelle-244_2024-02-27T13-09-57_644_344.jpg
+DIP panel -> C:\soc\outputs_v2\figures\dip_panel\smoke_force-06_cabanelle-327_2024-08-20T19-04-15_99_385.jpg
+DIP panel -> C:\soc\outputs_v2\figures\dip_panel\false_alarm_force-06_cabanelle-327_2024-08-19T19-25-10_104_385.jpg
+DIP panel -> C:\soc\outputs_v2\figures\dip_panel\false_alarm_force-06_cabanelle-46_2024-08-25T13-39-35_605_259.jpg
+
+=== 22.12 23:48  smoke-or-cloud\src\failures.py
+figure -> C:\soc\outputs_v2\figures\failures_false_alarms.png
+figure -> C:\soc\outputs_v2\figures\failures_missed.png
+
+Missed plumes: 894 of 2049
+  never proposed by YOLO (Stage 1): 824, of which small boxes: 375
+  proposed, then rejected (Stage 2): 70
+False positives: 663
+  on smoke-free images: 404
+  elsewhere on a smoke image: 103
+  loosely on the real plume (0 < IoU < 0.3): 133
+  second box on a plume already found: 23
+
+C:\soc\outputs_v2\metrics\failure_cases.csv: 24 of 24 cases still need a category by hand. Options: low_cloud, fog_haze, dust, sun_glare, small_distant, low_light, label_issue, other
+
+=== 22.12 23:48  smoke-or-cloud\src\uncertainty.py
+95 % intervals from 2000 draws of whole towers and sites (8 Pyro-SDIS towers, 33 FIgLib sites):
+               method           metric  value   low  high          against   diff  diff_low  diff_high clear
+           yolo_tuned        precision  0.636 0.303 0.736              NaN    NaN       NaN        NaN   NaN
+           yolo_tuned           recall  0.559 0.381 0.754              NaN    NaN       NaN        NaN   NaN
+           yolo_tuned               F1  0.595 0.352 0.710              NaN    NaN       NaN        NaN   NaN
+           yolo_tuned    far_pyro_sdis  0.182 0.133 0.203              NaN    NaN       NaN        NaN   NaN
+           yolo_tuned       far_figlib  0.130 0.066 0.201              NaN    NaN       NaN        NaN   NaN
+           yolo_tuned detection_figlib  0.460 0.403 0.502              NaN    NaN       NaN        NaN   NaN
+         rule_horizon        precision  0.645 0.309 0.748       yolo_tuned  0.009    -0.003      0.028 False
+         rule_horizon           recall  0.542 0.377 0.739       yolo_tuned -0.017    -0.021     -0.003  True
+         rule_horizon               F1  0.589 0.351 0.706       yolo_tuned -0.006    -0.011      0.007 False
+         rule_horizon    far_pyro_sdis  0.170 0.132 0.196       yolo_tuned -0.012    -0.022      0.000 False
+         rule_horizon       far_figlib  0.118 0.056 0.192       yolo_tuned -0.012    -0.032     -0.001  True
+         rule_horizon detection_figlib  0.394 0.322 0.448       yolo_tuned -0.066    -0.099     -0.040  True
+        verifier_main        precision  0.600 0.277 0.704       yolo_tuned -0.036    -0.049     -0.021  True
+        verifier_main           recall  0.598 0.418 0.773       yolo_tuned  0.039     0.019      0.054  True
+        verifier_main               F1  0.599 0.345 0.698       yolo_tuned  0.004    -0.024      0.027 False
+        verifier_main    far_pyro_sdis  0.206 0.157 0.224       yolo_tuned  0.024     0.011      0.031  True
+        verifier_main       far_figlib  0.159 0.085 0.237       yolo_tuned  0.030     0.016      0.043  True
+        verifier_main detection_figlib  0.491 0.428 0.541       yolo_tuned  0.031     0.018      0.045  True
+              cascade        precision  0.635 0.304 0.736       yolo_tuned -0.000    -0.003      0.003 False
+              cascade           recall  0.564 0.387 0.754       yolo_tuned  0.005     0.000      0.008  True
+              cascade               F1  0.597 0.357 0.709       yolo_tuned  0.003    -0.001      0.006 False
+              cascade    far_pyro_sdis  0.182 0.133 0.203       yolo_tuned  0.000     0.000      0.000 False
+              cascade       far_figlib  0.131 0.067 0.202       yolo_tuned  0.001     0.000      0.003 False
+              cascade detection_figlib  0.462 0.404 0.504       yolo_tuned  0.002     0.000      0.005 False
+verifier_equal_recall        precision  0.617 0.300 0.715       yolo_tuned -0.019    -0.035      0.003 False
+verifier_equal_recall           recall  0.597 0.416 0.772       yolo_tuned  0.039     0.018      0.054  True
+verifier_equal_recall               F1  0.607 0.359 0.707       yolo_tuned  0.012    -0.011      0.031 False
+verifier_equal_recall    far_pyro_sdis  0.198 0.149 0.219       yolo_tuned  0.016     0.006      0.020  True
+verifier_equal_recall       far_figlib  0.147 0.079 0.218       yolo_tuned  0.017    -0.004      0.035 False
+verifier_equal_recall detection_figlib  0.480 0.419 0.526       yolo_tuned  0.020     0.010      0.031  True
+     yolo_same_recall        precision  0.685 0.342 0.778              NaN    NaN       NaN        NaN   NaN
+     yolo_same_recall           recall  0.503 0.330 0.720              NaN    NaN       NaN        NaN   NaN
+     yolo_same_recall               F1  0.580 0.352 0.718              NaN    NaN       NaN        NaN   NaN
+     yolo_same_recall    far_pyro_sdis  0.154 0.117 0.171              NaN    NaN       NaN        NaN   NaN
+     yolo_same_recall       far_figlib  0.093 0.043 0.151              NaN    NaN       NaN        NaN   NaN
+     yolo_same_recall detection_figlib  0.408 0.351 0.450              NaN    NaN       NaN        NaN   NaN
+ verifier_same_recall        precision  0.711 0.399 0.784 yolo_same_recall  0.027    -0.006      0.077 False
+ verifier_same_recall           recall  0.502 0.334 0.689 yolo_same_recall -0.001    -0.039      0.024 False
+ verifier_same_recall               F1  0.589 0.374 0.708 yolo_same_recall  0.009    -0.020      0.041 False
+ verifier_same_recall    far_pyro_sdis  0.124 0.091 0.144 yolo_same_recall -0.030    -0.042     -0.020  True
+ verifier_same_recall       far_figlib  0.079 0.036 0.122 yolo_same_recall -0.014    -0.041      0.007 False
+ verifier_same_recall detection_figlib  0.363 0.306 0.409 yolo_same_recall -0.044    -0.064     -0.024  True
+
+Per Pyro-SDIS tower, yolo_tuned against cascade:
+                 smoke_boxes  smoke_free_images  F1_yolo_tuned  far_yolo_tuned  F1_cascade  far_cascade
+group                                                                                                  
+croix-augas              939                185          0.589           0.200       0.595        0.200
+cabanelle                638                154          0.799           0.195       0.798        0.195
+haguenau                 230                 28          0.443           0.214       0.451        0.214
+moret-sur-loing          153                 28          0.551           0.179       0.557        0.179
+mostazal                  50                 17          0.466           0.235       0.466        0.235
+salaunes                  20                 87          0.533           0.103       0.533        0.103
+avinyonet                 10                  0          0.778             NaN       0.778          NaN
+peumo5                     9                  2          0.500           0.000       0.500        0.000
+
+F1 of the cascade minus yolo_tuned: +0.003, 95 % interval [-0.001, +0.006] -> zero is inside the interval: no clear difference. F1 is higher on 3 of 8 towers.
+Verifier with the threshold chosen on lgbm_train for YOLO's recall, minus yolo_tuned:
+  recall: +0.039, 95 % interval [+0.018, +0.054] -> the interval excludes zero.
+  far_pyro_sdis: +0.016, 95 % interval [+0.006, +0.020] -> the interval excludes zero.
+  far_figlib: +0.017, 95 % interval [-0.004, +0.035] -> zero is inside the interval: no clear difference.
+  detection_figlib: +0.020, 95 % interval [+0.010, +0.031] -> the interval excludes zero.
+On the test curves at a recall of 0.50, verifier minus YOLO:
+  false alarms, Pyro-SDIS: -0.030, 95 % interval [-0.042, -0.020] -> the interval excludes zero.
+  false alarms, FIgLib: -0.014, 95 % interval [-0.041, +0.007] -> zero is inside the interval: no clear difference.
+  detection, FIgLib: -0.044, 95 % interval [-0.064, -0.024] -> the interval excludes zero.
+
+=== 22.12 23:49  smoke-or-cloud\src\memory.py
+FIgLib sites {'held_out': 16, 'tuning': 17}, sequences {'held_out': 107, 'tuning': 92}; the first 3 frames of each only fill the memory
+    half      method  threshold  false_frames  false_sequences  smoke_frames  found_5min  found_10min  found_20min  found_40min
+  tuning  yolo_tuned       0.19         0.115            0.217         0.460       0.413        0.598        0.696        0.761
+  tuning   yolo_hold       0.19         0.128            0.217         0.475       0.413        0.598        0.696        0.761
+  tuning      memory       0.04         0.054            0.217         0.190       0.359        0.576        0.685        0.772
+  tuning memory_hold       0.04         0.075            0.217         0.432       0.391        0.587        0.685        0.772
+held_out  yolo_tuned       0.19         0.156            0.311         0.459       0.458        0.626        0.729        0.822
+held_out   yolo_hold       0.19         0.165            0.311         0.470       0.458        0.626        0.729        0.822
+held_out      memory       0.04         0.064            0.264         0.208       0.393        0.617        0.766        0.832
+held_out memory_hold       0.04         0.087            0.264         0.436       0.421        0.626        0.766        0.832
+
+Held-out sites, difference to yolo_tuned with 95 % intervals over whole sites:
+     method          metric  value   low  high   diff  diff_low  diff_high clear
+  yolo_hold    false_frames  0.165 0.065 0.278  0.010     0.000      0.017 False
+  yolo_hold false_sequences  0.311 0.187 0.423  0.000     0.000      0.000 False
+  yolo_hold    smoke_frames  0.470 0.376 0.540  0.011     0.004      0.017  True
+  yolo_hold      found_5min  0.458 0.305 0.614  0.000     0.000      0.000 False
+  yolo_hold     found_10min  0.626 0.495 0.731  0.000     0.000      0.000 False
+  yolo_hold     found_20min  0.729 0.616 0.806  0.000     0.000      0.000 False
+  yolo_hold     found_40min  0.822 0.710 0.904  0.000     0.000      0.000 False
+     memory    false_frames  0.064 0.034 0.092 -0.091    -0.190     -0.005  True
+     memory false_sequences  0.264 0.152 0.356 -0.047    -0.121      0.027 False
+     memory    smoke_frames  0.208 0.165 0.238 -0.251    -0.294     -0.195  True
+     memory      found_5min  0.393 0.288 0.490 -0.065    -0.128     -0.010  True
+     memory     found_10min  0.617 0.493 0.713 -0.009    -0.025      0.000 False
+     memory     found_20min  0.766 0.639 0.858  0.037     0.000      0.073 False
+     memory     found_40min  0.832 0.720 0.909  0.009     0.000      0.031 False
+memory_hold    false_frames  0.087 0.046 0.123 -0.068    -0.158      0.009 False
+memory_hold false_sequences  0.264 0.152 0.356 -0.047    -0.121      0.027 False
+memory_hold    smoke_frames  0.436 0.348 0.498 -0.024    -0.043     -0.006  True
+memory_hold      found_5min  0.421 0.296 0.534 -0.037    -0.094      0.012 False
+memory_hold     found_10min  0.626 0.495 0.731  0.000     0.000      0.000 False
+memory_hold     found_20min  0.766 0.639 0.858  0.037     0.000      0.073 False
+memory_hold     found_40min  0.832 0.720 0.909  0.009     0.000      0.031 False
+figure -> C:\soc\outputs_v2\figures\memory_curve.png
+figure -> C:\soc\outputs_v2\figures\memory_timeline.png
+
+=== 22.12 23:49  Final\gece_yerel.py --adim veri
+
+--- tablolar ve etiketler
+özellik tablosu sütun sayısı: 54 | etiket dosyası: 6335
+tamam (0.2 dk)
+
+--- FIgLib düşük eşik
+3705 kutu
+tamam (2.9 dk)
+
+--- önceki karelerle karşılaştırma
+1595 aday
+tamam (1.3 dk)
+
+--- aday kırpıntıları
+lgbm_train 4956 aday
+test 3251 aday
+tamam (1.3 dk)
+
+--- hazır ağ özellikleri
+Downloading: "https://download.pytorch.org/models/convnext_tiny-983f1562.pth" to ~/.cache\torch\hub\checkpoints\convnext_tiny-983f1562.pth
+100%|██████████| 109M/109M [00:11<00:00, 9.55MB/s]
+~/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\swiglu_ffn.py:51: UserWarning: xFormers is not available (SwiGLU)
+  warnings.warn("xFormers is not available (SwiGLU)")
+~/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\attention.py:33: UserWarning: xFormers is not available (Attention)
+  warnings.warn("xFormers is not available (Attention)")
+~/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\block.py:40: UserWarning: xFormers is not available (Block)
+  warnings.warn("xFormers is not available (Block)")
+Downloading: "https://github.com/facebookresearch/dinov2/zipball/main" to ~/.cache\torch\hub\main.zip
+Downloading: "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth" to ~/.cache\torch\hub\checkpoints\dinov2_vits14_pretrain.pth
+100%|██████████| 84.2M/84.2M [00:06<00:00, 13.0MB/s]
+convnext (3251, 768)
+dinov2 (3251, 384)
+tamam (1.6 dk)
+
+--- CNN doğrulayıcı
+eğitimde dışarıda bırakılan, dumana kısmen değen kutu: 487 / 994
+kat 1/5: kule ['courmettes'] AUC 0.679
+kat 2/5: kule ['marguerite'] AUC 0.675
+kat 3/5: kule ['valbonne'] AUC 0.682
+kat 4/5: kule ['betschdorf', 'fontaneilles', 'videlles'] AUC 0.515
+kat 5/5: kule ['bischwiller'] AUC 0.595
+lgbm_train kat dışı AUC: CNN 0.679 | YOLO güveni 0.751
+tamam (30.7 dk)

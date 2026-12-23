@@ -1,6 +1,6 @@
 # Duman mı Bulut mu: tasarım belgesi
 
-Son güncelleme: 22.12.2026 · Teslim: 23.12.2026 Çarşamba 23:59 · Sunum: 24.12.2026 Perşembe (10–15 dk)
+Son güncelleme: 23.12.2026 · Teslim: 23.12.2026 Çarşamba 23:59 · Sunum: 24.12.2026 Perşembe (10–15 dk)
 
 Bu dosya projede **ne yapacağımızı, nasıl ve neden** yapacağımızı anlatır. Ekip üyeleri ve
 kullandıkları yapay zekâ ajanları için başvuru kaynağıdır. Bir işe başlamadan önce ilgili
@@ -36,8 +36,9 @@ azaltır.
 
 1. **Aday üretimi (AI).** YOLO11s bilerek düşük bir eşikte çalışır ve "duman olabilir" dediği
    kutuları verir. Amaç dumanı kaçırmamaktır; fazla kutu sorun değildir.
-2. **Doğrulama (DIP + ML).** Her aday kutu için klasik görüntü işleme özellikleri çıkarılır.
-   LightGBM bu özelliklerle "gerçek duman / yanlış alarm" kararı verir.
+2. **Tek fotoğraf (DIP + ML).** Her aday kutu için klasik görüntü işleme özellikleri çıkarılır,
+   LightGBM bu özelliklerle "gerçek duman / yanlış alarm" kararı verir. Küçük bir CNN kutunun kırpıntısına
+   bakar; YOLO'nun güveniyle birlikte ikinci görüş verir (K33, bölüm 5.7).
 3. **Kamera hafızası.** Kule kamerası sabittir: yeni bir kutu, aynı yerin birkaç dakika önceki
    hâliyle karşılaştırılır. Hep orada duran tepe ya da pus alarm vermez, yeni çıkan duman verir
    (K28, bölüm 5.6). **Projenin ana farkı budur** (22.12.2026).
@@ -56,7 +57,8 @@ oranını* eşiği ayarlanmış YOLO'ya göre düşürmek. Karşılaştırılan 
 | `yolo_tuned` | YOLO, eşiği `lgbm_train` üzerinde ayarlanmış. **Geçilmesi gereken baz çizgisi** |
 | `verifier_with_conf` | DIP özellikleri + YOLO güveni ile LightGBM |
 | `verifier_dip_only` | Yalnız DIP özellikleriyle LightGBM (DIP'in tek başına katkısı) |
-| `memory_hold` | YOLO + kamera hafızası; yalnız FIgLib dizilerinde ölçülür (bölüm 5.6) |
+| `yolo_cnn` | YOLO + kırpıntı CNN'i, eşiği `yolo_tuned` ile aynı recall için `lgbm_train`'de seçilmiş (bölüm 5.7) |
+| `memory_hold` | YOLO + kamera hafızası; yalnız FIgLib dizilerinde ölçülür (bölüm 5.6, K32) |
 
 Doğrulayıcı YOLO'yu geçemezse bu da bir sonuçtur: sayılar olduğu gibi raporlanır, nedeni
 ablasyon ve hata analiziyle açıklanır. Sonucu iyi göstermek için bölme, eşik ya da test seti
@@ -133,12 +135,14 @@ Bütün çıktılar `SOC_OUTPUT_DIR` altındadır (Colab'de Drive, yerelde `outp
 girmez. Komut sırası:
 
 ```
-python src/yolo_detector.py --train --epochs 25 --batch 32   # Colab GPU, ~35 dk
+python src/yolo_detector.py --train --epochs 50 --batch 16   # GPU, 2,5-3,5 saat; 6 GB bellekte --batch 6
 python src/yolo_detector.py                                   # yalnız adaylar, eğitilmiş ağırlıkla (~5 dk)
 python src/dip_features.py
 python src/train_lgbm.py
 python src/train_lgbm.py --no-yolo-conf
 python src/evaluate.py
+python src/crop_cnn.py --train                                # GPU, ~30 dk
+python src/memory.py --collect && python src/memory.py
 ```
 
 ## 4. Veri
@@ -204,8 +208,8 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
 ### 5.1 Aşama 1: `src/yolo_detector.py` (var)
 
 - `yolo11s.pt` (COCO) ağırlığından ince ayar, tek sınıf (`smoke`). Ayarlar `src/config.py`'de:
-  `YOLO_IMG_SIZE = 640`, `YOLO_CONF_THRESHOLD = 0.15`, `YOLO_IOU_NMS = 0.45`,
-  `YOLO_PATIENCE = 0` (erken durdurma kapalı), `YOLO_INCLUDE_NEGATIVES = False`,
+  `YOLO_IMG_SIZE = 1024`, `YOLO_CONF_THRESHOLD = 0.15`, `YOLO_IOU_NMS = 0.45`,
+  `YOLO_PATIENCE = 0` (erken durdurma kapalı), `YOLO_INCLUDE_NEGATIVES = True`,
   `RANDOM_SEED = 42`.
 - `generate_candidates(split)` her aday için bir satır yazar:
   `image_name, rel_path, label_rel_path, source, group, has_boxes, has_smoke, img_w, img_h,
@@ -213,7 +217,7 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
 - Aday üretiminin sonunda **kapsama oranı** yazdırılır: gerçek kutuların yüzde kaçı en az bir
   adayla (IoU ≥ 0.30) yakalandı. Doğrulayıcı aday eleyebilir ama yeni kutu üretemez; bu oran
   son sistemin recall tavanıdır. Görüntü alanının %0.05'inden küçük kutular
-  (`SMALL_BOX_AREA_FRAC`) için ayrıca yazdırılır; 640 giriş boyutunun bedeli burada görünür (K14).
+  (`SMALL_BOX_AREA_FRAC`) için ayrıca yazdırılır; giriş boyutunun bedeli burada görünür (K14, K31).
 - `{split}_meta.json`: `images`, `gt_boxes` (recall paydası), `covered`, `small`,
   `small_covered` ve hesabın ayarları.
 
@@ -313,7 +317,7 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
 | `notebooks/colab_runner.ipynb` | Colab'de adımları sırayla çalıştırır |
 | `tests/` | Sentetik görüntülerle birim testleri. Veri seti gerekmez |
 
-### 5.6 Kamera hafızası: `src/memory.py` (var, #37)
+### 5.6 Kamera hafızası: `src/memory.py` ve `src/motion.py` (var, #37)
 
 YOLO her kareye tek başına bakar; dumana benzeyen sabit bir tepe her karede yeniden alarm verir.
 Kural (K28), her aday kutu (güven ≥ 0.15) için:
@@ -325,19 +329,43 @@ Kural (K28), her aday kutu (güven ≥ 0.15) için:
 | başlama | yenilik ≥ eşik ise alarm başlar |
 | sürdürme | YOLO aynı yerde bir şey görmeye devam ettikçe alarm açık kalır; büyüyen duman kendi hafızasıyla susturulmaz |
 
+**Son sistem sade kuraldır (K32).** Aşağıdaki iki ekleme ilk YOLO'yla kazandırmıştı, 1024 piksellik YOLO'yla ek
+kazanç vermedi; tabloda ayrı satır olarak durur. Fark görüntüsü demoda ve raporda kararı açıklamak için kullanılır.
+
+**İki ekleme (K29):**
+
+| Ekleme | Tanım |
+|---|---|
+| zayıf kutular | 0.15 altındaki kutular alarm başlatamaz; ama 0.05'ten itibaren hafızaya girer, 0.10'dan itibaren süren alarmı açık tutar |
+| piksel değişimi | alarm başlaması için kutunun içi, önceki karelere göre çevresinden en az 1.2 kat fazla değişmiş olmalı. Adımlar: faz korelasyonuyla kare hizalama, kutunun üç katı genişlikte kırpma, çevreye göre ışık eşitleme, kare çıkarma, iç/çevre oranı |
+
+`python src/memory.py --collect` bu iki veriyi üretir (YOLO model başına bir kez, görüntüler gerekir) ve
+`features/figlib_memory.csv`'ye yazar. `python src/memory.py` ayar, tablo ve figürleri yapar.
+
 - Her dizinin ilk 3 karesi yalnızca hafızayı doldurur; bütün yöntemlerin ölçümünden çıkarılır.
 - **Yalnız FIgLib'de ölçülür.** Gerçek zaman dizisi yalnız orada var; Pyro-SDIS'in dumansız
   görüntüleri tek kare. Hafıza boşken kural YOLO'nun kendisidir, bu yüzden Pyro sonuçları değişmez.
 - **Eşik seçimi:** 33 site ada göre sıralanır ve birer atlayarak ikiye ayrılır (17 ayar, 16 sınama).
-  Eşik, ayar yarısında "tutuşmadan önce yanlış alarm veren dizi" payı ayarlı YOLO'yu geçmeyen en
-  düşük değerdir. Sonuç sınama yarısından okunur. `splits/manifest.csv` değişmez.
+  Sonuç sınama yarısından okunur. İki ayar raporlanır: `as_yolo` (yanlış alarm veren dizi payı ayarlı
+  YOLO'yu geçmeyen en düşük eşik) ve `budget` (bu pay en çok %10; YOLO da kendi eşiğini aynı bütçeyle
+  alır). Ana karşılaştırma `budget`tır: yöntemler aynı sayıda yanlış alarmda kıyaslanır. `splits/manifest.csv` değişmez.
 - **Ölçüler:** tutuşmadan önce alarm veren kare ve dizi payı; tutuşmadan sonra alarm veren kare payı;
   ilk alarmı 5, 10, 20 ve 40 dakika içinde gelen yangın payı. Aralıklar siteler çekilerek (K26).
 - FIgLib'de kutu yok: tutuşmadan sonra sabit bir tepeye verilen alarm da "tespit" sayılır. Bu,
   hafızasız yöntemlerin lehinedir.
-- `yolo_hold` satırı yalnızca sürdürmenin etkisini, `memory` satırı yalnızca hafızanın etkisini gösterir.
+- `yolo_hold` satırı yalnızca sürdürmenin, `memory` yalnızca hafızanın, `memory_weak` zayıf kutuların etkisini
+  gösterir; son sistem `memory_hold`'dur (K32).
 - Figürler: `memory_curve.png` (yakalanan yangın ve yanlış alarm), `memory_timeline.png` (107 yangının
   hepsi, dakika dakika).
+
+### 5.7 Kırpıntı CNN'i: `src/crop_cnn.py` (var, #36, K33)
+
+ConvNeXt-Tiny (ImageNet ağırlığı) her aday kutuya iki kez bakar: yakından (uzun kenarın 1.6 katı) ve çevresiyle
+(4 katı), ikisi de 224×224. İki görünümün özellikleri birleştirilir, tek katman olasılık verir. Eğitim
+`lgbm_train` kuleleriyle 5 kat, 4 epoch; gerçek dumana kısmen değen yanlış kutular eğitime girmez. Son puan, YOLO
+güveni ile CNN olasılığının logit'leri üzerinde bir lojistik regresyondur. `--train` beş ağı
+`models/crop_cnn_<k>.pt`, kuralı `models/crop_cnn.json` olarak yazar; demo ikisini de okur. Test ölçümü:
+`metrics/crop_cnn_ci.csv`.
 
 ## 6. Planlanan işler: teknik tasarım
 
@@ -553,6 +581,32 @@ görünümü için ayarlı eşik) ve `outputs/demo/` altına sahneler. `python s
 eksik dosyaları listeler. Kullanım: ok tuşları sahneler arasında gezer, boşluk tuşu "YOLO alone"
 ile "YOLO + verifier" arasında geçer, `o` ya da düğme ile başka bir fotoğraf açılır.
 
+**Dizi modu** (`python src/demo.py --sequence <klasör>`, 22.12.2026): bir FIgLib yangınını kare kare oynatır,
+solda yalnız YOLO, sağda bizim sistem (bölüm 5.6). Kutular ve kararlar `memory.py`'deki aynı fonksiyonlardan
+gelir, eşikler `outputs/metrics/memory.json`'dan okunur; YOLO bu modda hep işlemcide çalışır. Tuşlar: boşluk
+oynatır, oklar tek kare gider, `T` YOLO'nun eşiğini değiştirir (ayarlı / aynı yanlış alarm bütçesi), `D` bir
+kutunun piksel değişimini gösterir. Alarm vermeyen kutunun yanında nedeni yazar: `seen before` (yenilik eşiğin
+altında), `no pixel change`, `too weak` (orada bir şey yoktu ama güven düşük). Gerekenler: `yolo_best.pt`,
+`outputs/metrics/memory.json` ve `outputs/demo/sequences/<dizi>`; `--check` son ikisini denetlemez. Tutuşmadan
+sonra sabit bir nesneye verilen alarm da "ilk alarm" sayılır; sunumda söylenmeli.
+
+**Sunumda kullanılan demo: tarayıcıdaki uygulama** (`python src/web_demo.py`, K30, 22.12.2026). İnternetsiz
+çalışır, yalnızca bu bilgisayara açıktır (`127.0.0.1`). Üç bölümü vardır:
+
+- **Watch room:** paketteki kameralar aynı anda oynar. Yandaki tablo üç yöntemin (YOLO, sıkı eşikli YOLO, bizim
+  sistem) o ana kadarki yanlış alarmlarını ve bulduğu yangınları gösterir; satıra tıklayınca ekran o yönteme geçer.
+  Kayıtlar farklı günlerdendir, yangının başladığı dakikaya göre hizalanmıştır.
+- **One fire:** tek kamera kare kare; kutunun şimdiki ve bir önceki hâli, fark görüntüsü ve kararın nedeni.
+- **Check a photo:** yüklenen fotoğraf canlı işlenir (`predict_image`); cevap, onu iten özellikler ve DIP adımları.
+
+İlk iki bölüm sunum anında hiçbir şey hesaplamaz: yangınlar önceden **paket** hâline getirilir
+(`--build <ad> <dizi klasörleri> --title "..."` → `outputs/demo/packages/<ad>/`). Paketteki kutular ve kararlar
+`memory.py`'den gelir; YOLO ya da `memory.json` değişince paketler yeniden kurulmalıdır. Yangınlar elle seçilir ve
+sonuç diye sunulmaz; sonuç, ayrılmış 107 yangının tablosudur. "Fires found" sayımında, yangından önce de yanlış alarm
+verilen yerdeki alarm bulunmuş sayılmaz (üç yöntem için de); rapordaki tablo ise tutuşmadan sonraki her alarmı
+sayar, iki sayı bu yüzden farklı çıkabilir. Açılıştaki soru `outputs/demo/quiz/quiz.json`'dan, örnek fotoğraflar
+`outputs/demo/photos/`'tan okunur. tkinter penceresi (`src/demo.py`) yedektir.
+
 ## 7. Rapor ve sunum planı
 
 Rapor yapısı şartnamede sabittir. Her bölümün kaynağı:
@@ -639,7 +693,7 @@ Bu kararlar ekipçe konuşulmadan değiştirilmez.
 |---|---|---|
 | K1 | İki aşama; YOLO aday eşiği 0.15 | Kaçırılan duman geri getirilemez, fazla aday elenebilir |
 | K2 | YOLO, COCO ağırlığından (`yolo11s.pt`) başlar. Pyronear'ın yayımladığı duman modelleri kullanılmaz | O modeller Pyronear verisiyle eğitildi; test görsellerimizi görmüş olabilir |
-| K3 | Dumansız görseller YOLO eğitimine girmez | YOLO bulutu da aday göstermeye devam etsin ki doğrulayıcının öğreneceği gerçek yanlış alarm olsun |
+| K3 | Dumansız görseller YOLO eğitimine girmez (K31 ile değişti) | YOLO bulutu da aday göstermeye devam etsin ki doğrulayıcının öğreneceği gerçek yanlış alarm olsun |
 | K4 | Kule bazlı bölme; `manifest.csv` repo'da ve sabit | Aynı kulenin kareleri neredeyse aynıdır. İlk sürümde 7 kule iki tarafa düşmüş, Pyro-SDIS test görsellerinin %22'si eğitimde görülen kulelerden gelmişti (16.12.2026'da düzeltildi) |
 | K5 | YOLO, doğrulayıcı ve test için üç ayrı taraf | Bölüm 4.2 |
 | K6 | Eşleşme eşiği IoU 0.30 | Dumanın keskin kenarı yok; kutunun nereye çizildiği yüksek IoU'da keyfi |
@@ -650,7 +704,7 @@ Bu kararlar ekipçe konuşulmadan değiştirilmez.
 | K11 | Rapora giren her sayı `docs/deneyler.md`'den gelir | Sayının hangi commit ve ayardan çıktığı izlenebilsin |
 | K12 | Kod ve kod yorumları İngilizce; ekip belgeleri ve commit mesajları Türkçe | Rapor İngilizce, ekip Türkçe konuşuyor |
 | K13 | Repo not verilene kadar private | Dersin intihal kuralı |
-| K14 | YOLO giriş boyutu 640, 25 epoch, erken durdurma kapalı (20.12.2026) | 1280 yaklaşık 2 saat sürer ve Colab'de kopma riski taşır; takvim izin vermiyor. Bedeli küçük ve uzak dumanlarda düşük recall; kapsama oranında küçük kutular ayrı raporlanır (bölüm 5.1). Erken durdurma (patience 7) 20.12.2026 koşusunu küçük ve gürültülü doğrulama seti yüzünden 13. epoch'ta kesti; mozaiğin kapandığı son 10 epoch'a hiç gelinmedi |
+| K14 | YOLO giriş boyutu 640, 25 epoch, erken durdurma kapalı (20.12.2026; boyut ve epoch K31 ile değişti) | 1280 yaklaşık 2 saat sürer ve Colab'de kopma riski taşır; takvim izin vermiyor. Bedeli küçük ve uzak dumanlarda düşük recall; kapsama oranında küçük kutular ayrı raporlanır (bölüm 5.1). Erken durdurma (patience 7) 20.12.2026 koşusunu küçük ve gürültülü doğrulama seti yüzünden 13. epoch'ta kesti; mozaiğin kapandığı son 10 epoch'a hiç gelinmedi |
 | K15 | FIgLib'in tamamı test'te (20.12.2026) | Eğitime yalnızca dumansız kare katabiliyordu ve kareleri kolay ayırt ediliyor (zaman damgası, logo, balıkgözü köşeler); doğrulayıcı "FIgLib'e benziyorsa yanlış alarm" kestirmesini öğrenebilirdi. Test'te başka ülkedeki kameralarla temiz bir genelleme ölçüsü olur |
 | K16 | Piksellere gömülü kırmızı çerçeveli görseller olduğu gibi kalır | 26 Pyro-SDIS görselinde var; hepsi YOLO tarafının dumansız görselleri ve K3 yüzünden hiçbir aşama okumuyor. `YOLO_INCLUDE_NEGATIVES` açılırsa önce bunlar çıkarılmalı |
 | K17 | Rapor ve slaytlar İngilizce (21.12.2026) | Şartname İngilizce ve rapor başlıklarını İngilizce veriyor |
@@ -665,6 +719,11 @@ Bu kararlar ekipçe konuşulmadan değiştirilmez.
 | K26 | Belirsizlik kule ve site bazında örneklenerek verilir (`src/uncertainty.py`): 2000 çekiliş, %95 aralık, ayarlı YOLO'ya göre eşleştirilmiş fark; ayrıca ana doğrulayıcı ile YOLO aynı recall'da (0.50) karşılaştırılır (22.12.2026) | Aynı kulenin görüntüleri bağımsız değil; görüntü bazlı aralık sahte bir kesinlik verirdi. Test'te 8 Pyro kulesi olduğu için aralık yaklaşıktır ve muhtemelen dardır; kule bazlı tabloyla birlikte okunur |
 | K27 | Tabloya `verifier_equal_recall` eklenir: ana doğrulayıcı, `lgbm_train`'de ayarlı YOLO kadar duman bulan en yüksek eşikle (22.12.2026) | Projenin sorusu "aynı dumanı bulurken daha az yanlış alarm". Kademeli karar bunu ölçemez: `t_conf` ayarlı YOLO eşiğiyle aynı çıkınca yalnızca kutu ekler, YOLO'nun alarmını hiç silmez. Eşik test'ten değil eğitim kulelerinden seçilir. **Kural, 35 özellikli koşunun test sonucu görüldükten sonra yazıldı; raporda böyle belirtilir.** Demo ve figürler `--decision equal_recall` ile bu kuralı kullanabilir |
 | K28 | Projenin ana farkı kamera hafızasıdır (`src/memory.py`): önceki 3 karede aynı yerde duran şey alarm başlatmaz, başlayan alarm YOLO orayı gördükçe sürer (22.12.2026, #37) | Tek kareye bakan doğrulayıcı ayarlı YOLO'yu F1'de belirgin geçemedi (38 özellikli koşu: fark sıfırdan ayrılmıyor). FIgLib'de ayarlı YOLO'nun tutuşma öncesi yanlış kutularının %84'ü daha önceki bir karede de aynı yerdeydi. **Kural ilk test sonuçları görüldükten sonra eklendi; raporda böyle belirtilir.** Kare sayısı (3) ve kural ayar sitelerinde seçildi. Sürdürme adımı, sürdürmesiz sürümün sınama sitelerindeki sonuçları görüldükten sonra eklendi; ekleme kararı ve eşiği ayar sitelerinden geldi |
+| K29 | Hafızaya zayıf kutular ve piksel değişimi şartı eklendi; ana karşılaştırma aynı yanlış alarm bütçesinde (%10) yapılır (22.12.2026, #37) | Kutunun güveni kareden kareye oynar: sabit bir çatı da bir an "yeni" görünebilir. Pikselde iz bırakmayan şey duman değildir. Ayar sitelerinde sıkı eşiklerde kazandırdı. Aynı veride denenip bırakılanlar: iletim haritasıyla opaklık artışı (ayırt etmedi, AUC 0.52) ve öğrenen küçük modeller (lojistik regresyon, LightGBM; basit kuralı geçemedi) |
+| K30 | Sunumdaki demo tarayıcıda açılan, internetsiz çalışan bir uygulamadır: `src/web_demo.py` ve `web/` (22.12.2026, #30). Yangınlar önceden hesaplanmış paketlerdir, yalnız yüklenen fotoğraf canlı işlenir | Farkımız zamanla görülür: birkaç kameranın aynı anda oynadığı bir ekran bunu tek fotoğraftan iyi anlatır. Sunucu Python'un kendi kütüphanesidir, yeni bağımlılık yoktur. Önceden hesaplanan paket sunumda beklemez ve takılmaz. K19'daki pencere yedek kalır |
+| K31 | YOLO 1024 piksel, 50 epoch ve dumansız görsellerle yeniden eğitildi (22.12.2026). K3 ve K14'ün yerini alır | Pyronear'ın yayımladığı model de 1024 piksel ve 50 epoch. Test F1'i 0.533'ten 0.595'e çıktı, dumansız Pyro görsellerinde yanlış alarm %33.5'ten %18.2'ye indi. K16'daki 26 kırmızı çerçeveli dumansız görsel eğitim ve doğrulamada kaldı; test bölmesinde hiçbiri yok, raporda belirtilir |
+| K32 | Son hafıza kuralı sade olanıdır (`memory.FINAL = "memory_hold"`): zayıf kutular ve piksel şartı yok (23.12.2026, #37) | Yeni YOLO'yla ayrılmış sitelerde `memory_full` daha çok dizide yanlış alarm verdi (%14.2'ye karşı %10.4), bulunan yangın aynı kaldı. **Seçim iki sürüm de ayrılmış sitelerde görüldükten sonra yapıldı**; raporda böyle yazılır ve ikisi de tabloda durur |
+| K33 | Kırpıntıya bakan CNN, YOLO'nun güveniyle birlikte kullanılır (`src/crop_cnn.py`, 23.12.2026, #36) | Tek başına YOLO'dan zayıf (`lgbm_train` kat dışı AUC 0.68'e karşı 0.75), birlikte 0.79. Birleştirme kararı `lgbm_train`'de verildi, test'e sonra bakıldı. Kural K27'deki gibi: YOLO'nun recall'unu koruyan en yüksek eşik |
 
 ## 10. Açık kararlar
 

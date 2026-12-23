@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smoke or Cloud</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-room="home">
+
+<header class="bar">
+  <a class="brand" href="#home">Smoke or Cloud</a>
+  <nav aria-label="Rooms">
+    <a href="#watch">Watch room</a>
+    <a href="#fire">One fire</a>
+    <a href="#photo">Check a photo</a>
+  </nav>
+  <div class="tools">
+    <label class="pick" hidden>Package <select id="package"></select></label>
+    <button id="sound" aria-pressed="false">Sound off</button>
+    <button id="full">Full screen</button>
+  </div>
+</header>
+
+<main id="home">
+  <section class="question">
+    <div class="ask">
+      <h1>Smoke or cloud?</h1>
+      <p id="quiz-text">A tower camera sends this picture. Do you call the fire brigade?</p>
+      <div class="answers" id="quiz-buttons">
+        <button class="big" data-smoke="1">It is smoke</button>
+        <button class="big" data-smoke="0">It is not</button>
+      </div>
+      <div class="reveal" id="quiz-reveal" hidden>
+        <p id="quiz-answer"></p>
+        <button class="big" id="quiz-next">Next picture</button>
+        <span id="quiz-score"></span>
+      </div>
+    </div>
+    <figure id="quiz-figure"><img id="quiz-image" alt="Part of a tower camera picture"></figure>
+  </section>
+  <div class="land">
+    <!-- Horizon lines found by src/features/horizon.py in pictures from Lyons Peak, Los Pinos and Boucher Hill -->
+    <svg viewBox="0 0 1600 560" preserveAspectRatio="none" aria-hidden="true">
+      <polygon class="far" points="0,560 0,208 18,208 36,208 54,210 72,210 90,208 108,207 126,202 144,201 162,202 180,202 198,201 216,197 234,192 252,186 270,184 288,184 306,184 324,184 342,186 360,194 378,196 396,200 413,202 431,207 449,209 467,213 485,216 503,218 521,221 539,224 557,226 575,230 593,232 611,234 629,237 647,236 665,234 683,234 701,234 719,236 737,236 755,237 773,237 791,236 809,236 827,236 845,234 863,234 881,234 899,232 917,232 935,231 953,229 971,227 989,221 1007,215 1025,210 1043,205 1061,204 1079,204 1097,203 1115,200 1133,200 1151,201 1169,201 1187,201 1204,201 1222,200 1240,198 1258,196 1276,194 1294,192 1312,192 1330,192 1348,192 1366,192 1384,192 1402,192 1420,192 1438,192 1456,194 1474,200 1492,202 1510,206 1528,206 1546,208 1564,210 1582,213 1600,213 1600,560"/>
+      <polygon class="mid" points="0,560 0,265 18,265 36,265 54,263 72,261 90,258 108,243 126,242 144,242 162,256 180,258 198,258 216,255 234,255 252,257 270,261 288,261 306,261 324,258 342,258 360,258 378,258 396,258 413,258 431,258 449,265 467,266 485,271 503,274 521,274 539,277 557,277 575,281 593,287 611,284 629,284 647,281 665,278 683,277 701,274 719,273 737,271 755,265 773,261 791,258 809,258 827,261 845,265 863,265 881,268 899,268 917,273 935,277 953,274 971,268 989,270 1007,268 1025,268 1043,273 1061,274 1079,268 1097,265 1115,271 1133,271 1151,265 1169,261 1187,251 1204,249 1222,245 1240,249 1258,249 1276,249 1294,245 1312,245 1330,245 1348,249 1366,249 1384,247 1402,242 1420,242 1438,249 1456,252 1474,256 1492,258 1510,258 1528,261 1546,265 1564,265 1582,265 1600,268 1600,560"/>
+      <polygon class="near" points="0,560 0,320 18,320 36,314 54,312 72,309 90,308 108,304 126,301 144,294 162,291 180,291 198,291 216,291 234,289 252,289 270,291 288,290 306,289 324,293 342,295 360,297 378,299 396,301 413,302 431,301 449,301 467,301 485,301 503,304 521,307 539,308 557,313 575,323 593,329 611,333 629,342 647,346 665,346 683,346 701,346 719,347 737,350 755,352 773,350 791,350 809,346 827,346 845,348 863,349 881,349 899,350 917,356 935,358 953,358 971,351 989,348 1007,346 1025,339 1043,335 1061,330 1079,327 1097,325 1115,327 1133,329 1151,327 1169,325 1187,318 1204,316 1222,314 1240,312 1258,312 1276,310 1294,310 1312,309 1330,308 1348,304 1366,298 1384,297 1402,300 1420,302 1438,302 1456,299 1474,299 1492,306 1510,308 1528,312 1546,312 1564,310 1582,310 1600,310 1600,560"/>
+      <polygon class="ground" points="0,560 0,359 18,359 36,360 54,361 72,362 90,362 108,362 126,362 144,363 162,365 180,368 198,369 216,372 234,372 252,375 270,375 288,376 306,376 324,376 342,375 360,374 378,373 396,375 413,378 431,378 449,378 467,378 485,378 503,378 521,379 539,380 557,382 575,384 593,384 611,384 629,386 647,387 665,388 683,388 701,389 719,391 737,392 755,393 773,393 791,393 809,395 827,397 845,399 863,401 881,402 899,405 917,408 935,410 953,412 971,430 989,431 1007,431 1025,433 1043,434 1061,421 1079,419 1097,416 1115,414 1133,412 1151,412 1169,411 1187,409 1204,409 1222,409 1240,408 1258,406 1276,405 1294,404 1312,404 1330,402 1348,402 1366,401 1384,401 1402,401 1420,401 1438,400 1456,400 1474,400 1492,399 1510,399 1528,399 1546,399 1564,399 1582,399 1600,399 1600,560"/>
+    </svg>
+    <div class="doors">
+      <a href="#watch"><strong>Watch room</strong><span>Six cameras at once. Who calls the fire brigade for nothing?</span></a>
+      <a href="#fire"><strong>One fire</strong><span>Follow one camera and see the reason for every decision.</span></a>
+      <a href="#photo"><strong>Check a photo</strong><span>Give it any picture. It answers smoke or cloud, and says why.</span></a>
+    </div>
+  </div>
+</main>
+
+<main id="watch" hidden>
+  <div class="tiles" id="tiles"></div>
+  <aside>
+    <p class="clock" id="watch-clock" aria-live="off"></p>
+    <table class="score" id="score">
+      <thead><tr><th>Who is watching</th><th>False alarms</th><th>Fires found</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <h2 id="log-title">Calls to the fire brigade</h2>
+    <ol class="log" id="log"></ol>
+  </aside>
+  <footer class="player" id="watch-player"></footer>
+</main>
+
+<main id="fire" hidden>
+  <div class="stage">
+    <div class="shot" id="fire-shot"></div>
+  </div>
+  <aside>
+    <label class="camera">Camera <select id="fire-camera"></select></label>
+    <p class="clock" id="fire-clock"></p>
+    <div class="switch" id="fire-switch" role="radiogroup" aria-label="Who is watching"></div>
+    <div class="why" id="why"></div>
+  </aside>
+  <footer class="player" id="fire-player"></footer>
+</main>
+
+<main id="photo" hidden>
+  <div class="stage">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/bmp">
+      <strong>Drop a photo here</strong>
+      <span>or click to choose one. It stays on this computer.</span>
+    </label>
+    <div class="shot" id="photo-shot" hidden></div>
+  </div>
+  <aside>
+    <div id="verdict"></div>
+  </aside>
+  <footer class="samples"><span>Or try one of these</span><div id="samples"></div><button class="big" id="choose">Choose a photo</button></footer>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
