@@ -47,7 +47,9 @@ MAX_UPLOAD = 25 * 1024 * 1024
 TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json",
          ".woff2": "font/woff2", ".jpg": "image/jpeg"}      # the Windows registry can hold wrong ones
 # FIgLib folder names: 20200930_inMexico_lp-s-mobo-c = date, fire, camera and direction
-SITES = {"bh": "Boucher Hill", "bm": "Big Black Mountain", "lp": "Lyons Peak", "pi": "Los Pinos"}
+SITES = {"bh": "Boucher Hill", "bm": "Big Black Mountain", "cp": "Cuyamaca Peak", "hp": "High Point", "lp": "Lyons Peak",
+         "mlo": "Mt. Laguna Observatory", "pi": "Los Pinos", "sm": "Mt. San Miguel", "stgo": "Santiago Peak",
+         "wilson": "Mt. Wilson Observatory"}
 DIRECTIONS = {"n": "North", "s": "South", "e": "East", "w": "West"}
 
 

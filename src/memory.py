@@ -21,8 +21,9 @@ Two additions (K29), both chosen on the tuning sites:
                 as much as its surroundings since the last frames (src/motion.py)
 The first MEMORY_FRAMES frames only fill the memory. They are left out for every method.
 
-FIgLib has no boxes, so after ignition any alarm counts as a detection, also one on a hill. This
-helps the methods without memory, not ours.
+FIgLib has no boxes, so after ignition any alarm counts as a detection, also one on a hill. A
+stricter count checks how much that matters (new_places): there only alarms at places where YOLO
+had reported nothing before the fire count.
 
 Measured on FIgLib only: its 40 minutes before and after ignition are the only real sequences
 in our data. The smoke-free Pyro-SDIS images are single frames, there is nothing to remember.
@@ -42,8 +43,8 @@ Compared methods:
   memory_weak  the same with weak boxes
   memory_full  weak boxes and pixel change; helped the first YOLO, no clear gain with the 1024 px one
 
-Writes metrics/memory_table.csv, metrics/memory_ci.csv, metrics/memory_curve.csv,
-metrics/memory.json, figures/memory_curve.png and figures/memory_timeline.png.
+Writes metrics/memory_table.csv, metrics/memory_ci.csv, metrics/memory_new_places.csv,
+metrics/memory_curve.csv, metrics/memory.json, figures/memory_curve.png and figures/memory_timeline.png.
 """
 import argparse
 import json
@@ -243,6 +244,21 @@ def measure(frames, table, method, threshold, half=None, **kw):
     return {k: float(v) for k, v in shares(t.drop(columns="group").sum()).items()}
 
 
+def new_places(frames, table):
+    """False for a box after ignition at a place where the same camera had a candidate before it.
+
+    Such an alarm may point at a hill, so the strict count leaves it out. It can only lose real
+    smoke in front of an old false place; every method is counted in the same way.
+    """
+    minute = table["rel_path"].map(frames.set_index("rel_path")["minute"]).to_numpy()
+    boxes, new = table[["x1", "y1", "x2", "y2"]].to_numpy(dtype=float), np.ones(len(table), dtype=bool)
+    for rows in table.groupby("sequence").indices.values():
+        quiet = boxes[rows[minute[rows] < 0]]
+        for i in rows[minute[rows] >= 0]:
+            new[i] = not overlapping(boxes[i], quiet).any()
+    return new
+
+
 def choose_threshold(frames, table, method, limit, grid=THRESHOLD_GRID, **kw):
     """Lowest threshold whose share of sequences with a false alarm before ignition, on
     the tuning half, is not above `limit` (that of the tuned YOLO there): as many disturbed cameras as
@@ -367,12 +383,23 @@ def main(draws=2000):
         counts = {m: per_sequence(held, table_for(tables, m), decide(table_for(tables, m), m, t)) for m, t in chosen.items()}
         parts.append(site_intervals(counts, draws=draws).assign(setting=name))
     ci = pd.concat(parts, ignore_index=True)
+    new = {k: new_places(frames, t) for k, t in tables.items()}
+    strict = []
+    for name, chosen in settings.items():
+        counts = {}
+        for m, t in chosen.items():
+            table, key = table_for(tables, m), "weak" if m in WEAK_METHODS else "strong"
+            counts[m] = per_sequence(held, table, decide(table, m, t) & new[key])
+        strict.append(site_intervals(counts, draws=draws).assign(setting=name))
+    strict = pd.concat(strict, ignore_index=True)
+    strict = strict[strict["metric"].str.startswith("found")]
     curve = pd.DataFrame([{"method": m, "threshold": float(t), **measure(frames, table_for(tables, m), m, float(t), HELD_OUT)}
                           for m, *_ in CURVES if m in methods for t in THRESHOLD_GRID])
 
     METRICS_DIR.mkdir(parents=True, exist_ok=True)
     result.round(4).to_csv(METRICS_DIR / "memory_table.csv", index=False)
     ci.round(4).to_csv(METRICS_DIR / "memory_ci.csv", index=False)
+    strict.round(4).to_csv(METRICS_DIR / "memory_new_places.csv", index=False)
     curve.round(4).to_csv(METRICS_DIR / "memory_curve.csv", index=False)
     info = {"memory_frames": MEMORY_FRAMES, "final": FINAL, "thresholds": settings, "budget": BUDGET,
             "weak": {"conf": WEAK_CONF, "memory_from": WEAK_MEMORY, "hold_from": WEAK_HOLD}, "pixel_ratio": PIXEL_RATIO,
@@ -387,6 +414,10 @@ def main(draws=2000):
     print(result.round(3).to_string(index=False))
     print("\nHeld-out sites, difference to YOLO in the same setting, 95 % intervals over whole sites:")
     print(ci[ci["method"] != "yolo_tuned"][["setting", "method", "metric", "value", "diff", "diff_low", "diff_high", "clear"]]
+          .round(3).to_string(index=False))
+
+    print("\nStrict count: only alarms at places without any candidate before the fire:")
+    print(strict[strict["method"].isin(["yolo_tuned", FINAL])][["setting", "method", "metric", "value", "diff", "diff_low", "diff_high", "clear"]]
           .round(3).to_string(index=False))
 
     at = result[result["half"] == HELD_OUT].set_index(["setting", "method"]).to_dict("index")
