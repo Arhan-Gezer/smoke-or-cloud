@@ -128,7 +128,7 @@ veri (Pyro-SDIS + FIgLib)          splits/manifest.csv (repo'da, sabit)
         │
         ▼
 [Kamera hafızası] src/memory.py
-   FIgLib dizilerindeki adaylar + önceki kareler ──► metrics/memory_table.csv, memory_ci.csv
+   FIgLib dizilerindeki adaylar + önceki kareler ──► metrics/memory_table.csv, memory_ci.csv, memory_new_places.csv
 ```
 
 Bütün çıktılar `SOC_OUTPUT_DIR` altındadır (Colab'de Drive, yerelde `outputs/`) ve git'e
@@ -311,6 +311,7 @@ olarak `croix-augas` ve `cabanelle`. Raporda genelleme iddiası bu sınırla bir
 | `src/boxes.py` | IoU, YOLO etiket dosyası okuma |
 | `src/features/common.py` | Özellik modüllerinin ortak yardımcıları (bölüm 6.1) |
 | `scripts/feature_check.py` | Bir özellik modülünün gerçek görsellerde görsel kontrolü (bölüm 6.1) |
+| `scripts/data_stats.py` | Bölme tablosu, duman kutularının boyutu ve görüntüdeki yüksekliği (`figures/data_overview.png`, #15) |
 | `docs/deneyler.md` | Deney günlüğü; rapordaki her sayının kaynağı (bölüm 6.8) |
 | `scripts/download_*.py` | Veri indirme. Colab'de bir kez; arşiv Drive'da |
 | `scripts/make_splits.py` | Bölme üretimi. **Çalıştırılmaz** (bölüm 4.2) |
@@ -351,8 +352,9 @@ kazanç vermedi; tabloda ayrı satır olarak durur. Fark görüntüsü demoda ve
   alır). Ana karşılaştırma `budget`tır: yöntemler aynı sayıda yanlış alarmda kıyaslanır. `splits/manifest.csv` değişmez.
 - **Ölçüler:** tutuşmadan önce alarm veren kare ve dizi payı; tutuşmadan sonra alarm veren kare payı;
   ilk alarmı 5, 10, 20 ve 40 dakika içinde gelen yangın payı. Aralıklar siteler çekilerek (K26).
-- FIgLib'de kutu yok: tutuşmadan sonra sabit bir tepeye verilen alarm da "tespit" sayılır. Bu,
-  hafızasız yöntemlerin lehinedir.
+- FIgLib'de kutu yok: tutuşmadan sonra sabit bir tepeye verilen alarm da "tespit" sayılır. Bunun etkisi
+  sıkı sayımla ölçülür (`memory_new_places.csv`): yalnızca YOLO'nun tutuşmadan önce hiç aday vermediği
+  yerlerdeki alarmlar sayılır. Bütün yöntemler aynı biçimde sayılır; bu da dumanı gösterdiğinin kanıtı değildir.
 - `yolo_hold` satırı yalnızca sürdürmenin, `memory` yalnızca hafızanın, `memory_weak` zayıf kutuların etkisini
   gösterir; son sistem `memory_hold`'dur (K32).
 - Figürler: `memory_curve.png` (yakalanan yangın ve yanlış alarm), `memory_timeline.png` (107 yangının

@@ -98,6 +98,16 @@ def test_measured_shares():
     assert ours["smoke_frames"] == pytest.approx(5 / 6)
 
 
+def test_strict_count_ignores_alarms_at_an_old_place():
+    f = mem.figlib_frames(images())
+    t = mem.add_memory(candidates(f, [(HILL, 0.6, -99, 99), (SMOKE, 0.5, 8, 99)]), f)
+    on, new = mem.decide(t, "yolo_tuned", 0.32), mem.new_places(f, t)
+    assert mem.shares(mem.per_sequence(f, t, on).drop(columns="group").sum())["found_5min"] == 1      # the hill
+    strict = mem.shares(mem.per_sequence(f, t, on & new).drop(columns="group").sum())
+    assert strict["found_5min"] == 0 and strict["found_10min"] == 1                                     # the smoke
+    assert strict["false_frames"] == 1                                                                  # before the fire nothing changes
+
+
 def test_threshold_comes_from_the_tuning_half_only():
     f = mem.figlib_frames(images())
     c = candidates(f, [(HILL, 0.3, -8, -8)])

@@ -17,6 +17,58 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
 
 ## Kayıtlar
 
+### 2026-12-23 · Hata vakalarının kategorileri (#23)
+- **Durum:** geçerli. Raporun Tablo 11'i.
+- **Girdi:** `failures.py` çıktısı (1024 piksellik YOLO, cascade): en emin 12 yanlış alarm (kule başına en çok 2) ve kaçan 12 duman
+- **Yapan:** ilk ayrımı Claude görsellere bakarak yaptı; Furkan kontrol edecek
+- **Sonuç:** (numaralar `failures_false_alarms.png` ve `failures_missed.png` üzerindeki numaralar)
+
+  | Hata | Kutuda ne var | Sayı | Numaralar |
+  |---|---|---|---|
+  | Yanlış alarm | parlak zemin, kaya, patika ya da bina | 5 | 2, 9, 10, 11, 12 |
+  | Yanlış alarm | gerçek duman ya da toza benziyor, etiket şüpheli | 4 | 1, 4, 5, 8 |
+  | Yanlış alarm | yansıma ya da ışık izi | 3 | 3, 6, 7 |
+  | Kaçan duman | çok küçük ve uzak | 5 | 13, 17, 20, 22, 24 |
+  | Kaçan duman | karanlık sahne | 4 | 14, 15, 18, 21 |
+  | Kaçan duman | soluk gökyüzü önünde soluk duman | 3 | 16, 19, 23 |
+- **Yorum:**
+  - On iki yanlış alarmın hiçbiri bulut değil.
+  - 10 ve 12 aynı yangın dizisinde aynı parlak yamaç; YOLO onu 20 karenin 20'sinde de gösteriyor.
+  - Örnekler rastgele seçilmedi, en uç vakalar. Hangi hataların olduğunu gösterir, ne sıklıkta olduğunu göstermez.
+
+### 2026-12-23 · Veri istatistikleri (#15)
+- **Durum:** geçerli
+- **Komut:** `python scripts/data_stats.py`
+- **Çalıştıran ve ortam:** Claude, 10.744 etiket dosyası üzerinde (GPU ve görsel gerekmez)
+- **Sonuç:**
+  ```
+  boxes 12137 | under 0.05% of the image 3315 (27.3%) | median area 0.098% | centre in the middle half of the height 92.8%
+  small per split: lgbm_train 25.3%, test 36.5%, yolo_train 25.3%, yolo_val 27.4%
+  ```
+- **Yorum:** Figür `figures/data_overview.png`, raporun Şekil 6'sı. Bölme çubukları Baran'ın raporundaki şekilden geliyor.
+
+### 2026-12-23 · Kamera hafızası, sıkı sayım (#37)
+- **Durum:** geçerli. Aşağıdaki hafıza kaydının kontrolü; ana tablo değişmedi.
+- **Commit:** `ozellik/rapor-final` dalı
+- **Komut:** `python src/memory.py` (yeni çıktı: `metrics/memory_new_places.csv`)
+- **Ayar:** eşikler ve siteler aşağıdaki hafıza kaydıyla aynı. Tutuşmadan sonra yalnızca YOLO'nun tutuşmadan önce
+  hiç aday vermediği yerlerdeki alarmlar sayılır
+- **Çalıştıran ve ortam:** Claude, kayıtlı test tahminleri üzerinden (GPU gerekmez)
+- **Tam çıktı:** [loglar/2026-12-23_hafiza_yeni_yerler.txt](loglar/2026-12-23_hafiza_yeni_yerler.txt)
+- **Sonuç:** (107 yangın, `budget`)
+  ```
+  bulunan yangın     5 dk    10 dk   20 dk   40 dk
+  yolo_tuned        0.215   0.430   0.561   0.645
+  memory_hold       0.299   0.514   0.636   0.710
+  fark             +0.084  +0.084  +0.075  +0.065
+  %95 aralık       [+0.038, +0.131]  [+0.045, +0.141]  [+0.040, +0.115]  [+0.030, +0.114]   hepsi sıfırdan ayrılıyor
+  ```
+- **Yorum:**
+  - "Alarm gerçekten dumanı mı gösteriyor" sorusunun kontrolü. İki yöntem de 10 dakikada 5'er yangın kaybediyor, fark aynı kalıyor.
+  - Bu sayım demo yangınlarına bakarken akla geldi, yani sonuçlar bilindikten sonra eklendi.
+  - Eski yerin önünde çıkan gerçek duman da atılır; kalan alarmların dumanı gösterdiği yine kanıtlanmış olmaz.
+  - `as_yolo` ayarında (YOLO'nun olağan eşiği) iki yöntemin farkı burada da belirsiz: 10 dakikada 0.533'e karşı 0.542.
+
 ### 2026-12-23 · Kırpıntı CNN'i YOLO ile birlikte (#36, K33)
 - **Durum:** geçerli, rapordaki sayılar bunlar.
 - **Commit:** `ozellik/yeni-yolo` dalı; adaylar 1024 piksellik YOLO'dan

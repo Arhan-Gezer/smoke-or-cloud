@@ -36,7 +36,7 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 | 95 % intervals by tower, paired against the baseline | done (`src/uncertainty.py`) |
 | Crop CNN: a small network looks at the box and its surroundings, YOLO and the CNN decide together | done (`src/crop_cnn.py`, #36, DESIGN.md K33) |
 | Camera memory: no alarm for what already stood there in the last frames | done (`src/memory.py`, `src/motion.py`, #37, DESIGN.md K28, K29, K32); measured on the FIgLib sequences |
-| Report and slides | drafts in `docs/report/` and `docs/slides/` |
+| Report and slides | [report](docs/report/report.pdf), [slides](docs/slides/presentation.pptx) |
 
 ## Results
 
@@ -97,11 +97,13 @@ scripts/
   download_figlib.py
   make_splits.py      writes splits/manifest.csv
   feature_check.py    draws a feature module's map on real images (visual check)
+  horizon_check.py    horizon accuracy on hand-annotated frames
+  data_stats.py       split table, size and height of the smoke boxes
 splits/manifest.csv   which image is in which split (committed once created)
 notebooks/colab_runner.ipynb   thin runner for Colab
 docs/deneyler.md      experiment log: every number in the report comes from here
 docs/kaynak-notlari.md  sources behind the design choices and our own small checks
-docs/report/, docs/slides/   report and presentation drafts
+docs/report/, docs/slides/   report and presentation
 tests/                pytest, runs without data or GPU
 ```
 
