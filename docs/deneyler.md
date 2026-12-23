@@ -20,7 +20,8 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
 ### 2026-12-23 · Hata vakalarının kategorileri (#23)
 - **Durum:** geçerli. Raporun Tablo 11'i.
 - **Girdi:** `failures.py` çıktısı (1024 piksellik YOLO, cascade): en emin 12 yanlış alarm (kule başına en çok 2) ve kaçan 12 duman
-- **Yapan:** ilk ayrımı Claude görsellere bakarak yaptı; Furkan kontrol edecek
+- **Yapan:** ilk ayrımı Claude görsellere bakarak yaptı; Furkan 24 görseli tek tek kontrol etti ve katıldı (21 gece değil, gündüz
+  koyu orman fonunda soluk duman). Sonuçları da kendi Colab ortamında yeniden aldı: 8 satırın 8'i aynı (#31)
 - **Sonuç:** (numaralar `failures_false_alarms.png` ve `failures_missed.png` üzerindeki numaralar)
 
   | Hata | Kutuda ne var | Sayı | Numaralar |
@@ -252,6 +253,10 @@ Geçersiz koşular silinmez, GEÇERSİZ diye işaretlenir.
   - İletim haritası tek başına ayırt etmiyor ve genel sonucu iyileştirmiyor. Rapora "denedik, katkısı yok"
     diye girer.
   - Tek kareye bakan doğrulayıcıyla ayarlı YOLO belirgin geçilemedi. K28 bu yüzden eklendi.
+
+- **Aynı recall'da (0.50), ilk YOLO** (tam çıktının "Same recall" tablosu; rapor 6.3 ve slayt 12): ana doğrulayıcı yanlış
+  alarmı Pyro'da %33.7'den %25.7'ye (-0.080 [-0.106, -0.044]), FIgLib'de %16.2'den %13.1'e (-0.031 [-0.059, -0.011]) indiriyor.
+  FIgLib'de tespit %48.0'den %39.9'a düşüyor.
 
 ### 2026-12-22 öğle · Hata vakaları ve kule bazlı güven aralığı, 35 özellik (#13, #23)
 - **Durum:** geçerli, ama son sayılar değil: iletim haritası (#12) eklenince Aşama 2 yeniden koşulacak.
