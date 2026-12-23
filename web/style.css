@@ -1,0 +1,159 @@
+/* Colours follow the air between the camera and the hills: the further away, the paler and bluer.
+   Orange is only used for an alarm, yellow only for an alarm without a fire.
+   Barlow is drawn after the road signs and plates of California, where the cameras stand (OFL, fonts/OFL.txt). */
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/barlow-latin-400-normal.woff2) }
+@font-face { font-family: Barlow; font-weight: 500; src: url(fonts/barlow-latin-500-normal.woff2) }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-latin-600-normal.woff2) }
+@font-face { font-family: "Barlow Condensed"; font-weight: 500; src: url(fonts/barlow-condensed-latin-500-normal.woff2) }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url(fonts/barlow-condensed-latin-600-normal.woff2) }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url(fonts/barlow-condensed-latin-700-normal.woff2) }
+
+:root {
+  --sky: #E4ECEE; --haze: #C9D8DD; --far: #A3BAC4; --mid: #6A8A98; --near: #33565F; --ground: #12303A;
+  --alarm: #C73A10; --false: #F0B429; --white: #FBFDFD;
+  --sign: "Barlow Condensed", "Arial Narrow", sans-serif;
+}
+* { box-sizing: border-box; margin: 0 }
+html { font-size: clamp(13px, calc(.42vw + .75vh + 3px), 25px) }
+body { height: 100vh; display: grid; grid-template-rows: auto 1fr; overflow: hidden;
+  background: var(--sky); color: var(--ground); font: 400 1rem/1.4 Barlow, "Segoe UI", sans-serif }
+[hidden] { display: none !important }
+h1, h2, .clock, .brand, .big, .doors strong, .verdict { font-family: var(--sign) }
+button, select { font: inherit; color: inherit }
+button { cursor: pointer; background: none; border: 0 }
+:focus-visible { outline: 3px solid var(--ground); outline-offset: 2px }
+img { display: block }
+
+/* bar */
+.bar { display: flex; align-items: center; gap: 2rem; padding: .7rem 1.6rem; z-index: 2 }
+.bar a { color: inherit; text-decoration: none }
+.brand { font-weight: 700; font-size: 1.5rem }
+.bar nav { display: flex; gap: .3rem }
+.bar nav a { padding: .3rem .8rem; font-weight: 500; border-bottom: 3px solid transparent }
+.bar nav a[aria-current] { border-color: var(--ground) }
+.tools { margin-left: auto; display: flex; gap: 1.2rem; align-items: center }
+.tools button { padding: .3rem 0; text-decoration: underline; text-underline-offset: .25em; text-decoration-color: var(--far) }
+.tools button:hover { text-decoration-color: currentColor }
+select { padding: .3rem .5rem; background: var(--white); border: 1px solid var(--far) }
+
+/* home */
+body[data-room=home] .bar nav { visibility: hidden }
+#home { display: grid; grid-template-rows: 1fr 34vh; min-height: 0; position: relative }
+.question { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 4vw; align-items: center; padding: 0 6vw; z-index: 1; min-height: 0 }
+h1 { font-weight: 700; font-size: clamp(3.6rem, 7.4vw, 9.5rem); line-height: .86; letter-spacing: -.012em }
+.ask p { font-size: 1.35rem; margin: 1.4rem 0; max-width: 30ch; min-height: 2.8em }
+.big { font-weight: 600; font-size: 1.6rem; line-height: 1; padding: .7rem 1.3rem .8rem; background: var(--ground); color: var(--white); margin-right: .6rem }
+.big:hover { background: var(--near) }
+.reveal span { white-space: nowrap }
+#quiz-figure { height: 100%; display: grid; place-items: center; min-height: 0 }
+#quiz-image { width: 100%; max-height: 54vh; aspect-ratio: 3 / 2; object-fit: cover; border: .5rem solid var(--white) }
+.land { position: relative; align-self: stretch }
+.land svg { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 150% }
+.far { fill: var(--haze) } .mid { fill: var(--far) } .near { fill: var(--mid) } .ground { fill: var(--ground) }
+.doors { position: absolute; inset: auto 0 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3vw; padding: 0 6vw 1.8rem; color: var(--white) }
+.doors a { color: inherit; text-decoration: none; display: block }
+.doors strong { display: block; font-weight: 600; font-size: 1.9rem; line-height: 1.15; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .18em; text-decoration-color: var(--mid) }
+.doors a:hover strong { text-decoration-color: currentColor }
+.doors span { display: block; margin-top: .35rem; max-width: 32ch; color: var(--haze) }
+
+/* rooms */
+#watch, #fire, #photo { display: grid; grid-template-columns: minmax(0, 1fr) 23rem; grid-template-rows: minmax(0, 1fr) auto; gap: 1rem 1.6rem; padding: .4rem 1.6rem 1.1rem; min-height: 0 }
+aside { min-height: 0; display: flex; flex-direction: column; gap: 1rem }
+.clock { font-weight: 700; font-size: 2.7rem; line-height: 1; white-space: nowrap }
+.clock.after { color: var(--alarm) }
+
+/* a camera picture with boxes */
+.shot { position: relative; overflow: hidden; background: var(--ground) }
+.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: 0; transition: opacity .35s }
+.shot img.on { opacity: 1 }
+.shot .box { position: absolute; border: 2px solid; padding: 0; min-width: 1.1rem; min-height: 1.1rem }
+.box.alarm { border: .22rem solid var(--alarm); box-shadow: 0 0 0 1px var(--white) }
+.box.alarm.false { border-color: var(--false); box-shadow: 0 0 0 1px var(--ground) }
+.box.quiet { border: 2px dashed var(--white); filter: drop-shadow(0 0 1px var(--ground)) }
+.box.picked { outline: 2px solid var(--white); outline-offset: .3rem }
+.box b { position: absolute; left: -.22rem; bottom: 100%; white-space: nowrap; padding: 0 .35rem; font-weight: 600; font-size: .95rem; line-height: 1.5; background: var(--ground); color: var(--white) }
+.box.alarm b { background: var(--alarm) } .box.alarm.false b { background: var(--false); color: var(--ground) }
+.box.low b { bottom: auto; top: 100% } .box.right b { left: auto; right: -.22rem }
+
+/* watch room */
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: .8rem; min-height: 0 }
+.tile { display: grid; grid-template-rows: minmax(0, 1fr) auto; text-align: left; background: var(--white); padding: 0; min-height: 0 }
+.tile .shot { width: 100% }
+.tile p { display: flex; justify-content: space-between; gap: .6rem; padding: .45rem .7rem; font-weight: 600; white-space: nowrap; overflow: hidden }
+.tile p span:last-child { font-weight: 500 }
+.tile.alarm { background: var(--alarm); color: var(--white); box-shadow: 0 0 0 .3rem var(--alarm) }
+.tile.false { background: var(--false); color: var(--ground); box-shadow: 0 0 0 .3rem var(--false) }
+.tile.ring { animation: ring .5s 2 }
+@keyframes ring { 50% { box-shadow: 0 0 0 .8rem var(--haze) } }
+.score { width: 100%; border-collapse: collapse }
+.score th { font-weight: 500; font-size: .95rem; text-align: right; padding: 0 .6rem .3rem; vertical-align: bottom; line-height: 1.15 }
+.score th:first-child { text-align: left; padding-left: .7rem }
+.score td { padding: .15rem .6rem; text-align: right; font: 600 1.9rem/1.2 var(--sign); font-variant-numeric: tabular-nums; border-top: 1px solid var(--far) }
+.score td:first-child { text-align: left; padding: 0 }
+.score button { width: 100%; padding: .75rem .7rem; text-align: left; font-weight: 600; font-size: 1.05rem }
+.score tr.on { background: var(--ground); color: var(--white) }
+.score tbody tr:not(.on):hover { background: var(--haze) }
+h2 { font-weight: 600; font-size: 1.35rem; line-height: 1.1 }
+.log { list-style: none; padding: 0; overflow: hidden; flex: 1; min-height: 0; margin-top: -.5rem }
+.log li { display: grid; grid-template-columns: 1fr auto; gap: .2rem .8rem; padding: .35rem 0 .35rem .7rem; border-left: .35rem solid var(--false); margin-bottom: .3rem; line-height: 1.25 }
+.log li.real { border-color: var(--alarm) }
+.log li span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap }
+.log .none { border-color: var(--far) }
+
+/* player */
+.player { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; gap: 1.4rem; align-items: center }
+.play { background: var(--ground); color: var(--white); width: 6.2rem; padding: .7rem 0; font: 600 1.3rem/1 var(--sign) }
+.play:hover { background: var(--near) }
+.speed { display: flex } .speed button { padding: .3rem .6rem; border-bottom: 3px solid transparent } .speed [aria-pressed=true] { border-color: var(--ground); font-weight: 600 }
+.track { display: grid; gap: 3px; position: relative }
+.track .row { display: contents }
+.track .name { font-size: .95rem; padding-right: .8rem; white-space: nowrap; align-self: center }
+.track .name.on { font-weight: 600 }
+.track button.cell { height: 1.15rem; padding: 0; background: var(--haze) }
+.track button.cell:hover { background: var(--far) }
+.track .cell.learn { background: repeating-linear-gradient(135deg, var(--haze) 0 4px, var(--sky) 4px 8px) }
+.track .cell.false { background: var(--false) } .track .cell.real { background: var(--alarm) } .track .cell.old { background: var(--false); opacity: .55 }
+.track .cell.now { outline: 3px solid var(--ground); outline-offset: 0; z-index: 1 }
+.track .cell.later { opacity: .45 }
+.track .mark { font-size: .9rem; line-height: 1.3; white-space: nowrap }
+.track .start { border-left: 3px solid var(--ground); padding-left: .4rem; font-weight: 600 }
+
+/* one fire */
+.stage { display: grid; place-items: center; min-height: 0; min-width: 0; background: var(--ground); position: relative }
+.stage .shot { max-width: 100%; max-height: 100% }
+.camera { display: flex; gap: .6rem; align-items: center } .camera select { flex: 1; min-width: 0 }
+.switch { display: grid; grid-template-columns: repeat(3, auto); border: 1px solid var(--ground) }
+.switch button { padding: .5rem .3rem; font-weight: 600; font-size: .95rem } .switch [aria-checked=true] { background: var(--ground); color: var(--white) }
+.why { display: flex; flex-direction: column; gap: .7rem; min-height: 0 }
+.why .head { font: 700 1.9rem/1.05 var(--sign) } .why .head.real { color: var(--alarm) }
+.panels { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem }
+.panels figure { overflow: hidden } .panels div { aspect-ratio: 4 / 3; background-size: 300% auto }
+.panels figcaption { padding-top: .2rem; font-weight: 500 }
+.panels .ratio { align-self: center; line-height: 1.25; padding-left: .3rem } .ratio strong { display: block; font: 700 3rem/1 var(--sign) }
+.lens { aspect-ratio: 16 / 10; background-repeat: no-repeat; border: .3rem solid var(--white) }
+
+/* check a photo */
+.drop { width: 100%; height: 100%; display: grid; place-content: center; text-align: center; gap: .4rem; cursor: pointer; background: var(--haze); border: 3px dashed var(--mid) }
+.drop strong { font: 700 3rem/1 var(--sign) } .drop.over { background: var(--far) }
+.drop input { position: absolute; opacity: 0; width: 1px; height: 1px }
+.drop:focus-within { outline: 3px solid var(--ground); outline-offset: 2px }
+#verdict .steps3 { padding-left: 1.3em; display: grid; gap: .8rem }
+#verdict .steps3 li::marker { font-weight: 600 }
+#photo aside { overflow: auto } #verdict { display: flex; flex-direction: column; gap: 1rem }
+.verdict { font-weight: 700; font-size: 3.4rem; line-height: .92 } .verdict.smoke { color: var(--alarm) }
+.push { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem .7rem; align-items: center; line-height: 1.2; font-size: .95rem }
+.push .bar2 { position: relative; height: .9rem; background: linear-gradient(var(--mid), var(--mid)) center / 2px 100% no-repeat }
+.push i { position: absolute; top: 0; bottom: 0; background: var(--mid) } .push i.smoke { background: var(--alarm) }
+.push .legend { font-weight: 500; display: flex; justify-content: space-between }
+.steps { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem } .steps img { width: 100%; height: 5.4rem; object-fit: cover } .steps figcaption { font-size: .88rem; line-height: 1.25; padding-top: .25rem }
+.samples { grid-column: 1 / -1; display: flex; align-items: center; gap: 1rem } .samples div { display: flex; gap: .6rem }
+.samples .big { margin: 0 0 0 auto }
+.samples div button { padding: 0; border: .2rem solid var(--white) } .samples div button:hover, .samples div button[aria-pressed=true] { border-color: var(--ground) } .samples img { height: 4.6rem; aspect-ratio: 16 / 10; object-fit: cover }
+
+@media (max-width: 900px) {
+  body { height: auto; overflow: auto } .bar { flex-wrap: wrap; gap: .5rem 1rem } .tools { margin: 0 }
+  .question, #watch, #fire, #photo { grid-template-columns: minmax(0, 1fr); padding-inline: 1rem } #home { grid-template-rows: auto auto } .question { gap: 1.5rem; padding-block: 1rem }
+  .land { padding-top: 14vh } .land svg { height: 100% } .doors { position: relative; grid-template-columns: 1fr; gap: 1.2rem; padding: 9rem 1rem 1.5rem }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 9rem } .stage { min-height: 45vh } .player { grid-template-columns: 1fr } .log { max-height: 14rem } .samples { flex-wrap: wrap } .samples div { flex-wrap: wrap }
+}
+@media (prefers-reduced-motion: reduce) { .shot img { transition: none } .tile.ring { animation: none } }

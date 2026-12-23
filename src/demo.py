@@ -44,7 +44,7 @@ PLAY_MS = 1000              # sequence mode: time per frame while playing
 CHANGE_SCALE = 40           # grey levels shown as the brightest colour of the difference map
 BOX_COLUMNS = ["rel_path", "x1", "y1", "x2", "y2", "yolo_conf", "pixel_change"]
 # view -> (method of memory.py, setting in memory.json)
-SEQUENCE_VIEWS = {"ours": ("memory_full", "budget"), "tuned": ("yolo_tuned", "as_yolo"),
+SEQUENCE_VIEWS = {"ours": (memory.FINAL, "budget"), "tuned": ("yolo_tuned", "as_yolo"),
                   "same_budget": ("yolo_tuned", "budget")}
 YOLO_VIEW_NAMES = {"tuned": "tuned", "same_budget": "same false-alarm budget"}
 

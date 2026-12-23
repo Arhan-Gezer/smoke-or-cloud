@@ -50,7 +50,7 @@ def write_yolo_dataset():
     return yaml_path
 
 
-def train_yolo(epochs=25, batch=32, patience=YOLO_PATIENCE):
+def train_yolo(epochs=50, batch=16, patience=YOLO_PATIENCE):
     from ultralytics import YOLO
 
     yaml_path = write_yolo_dataset()
@@ -152,7 +152,7 @@ def generate_candidates(split):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--train", action="store_true", help="train YOLO before extracting candidates")
-    parser.add_argument("--epochs", type=int, default=25)
+    parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--batch", type=int, default=32)
     parser.add_argument("--patience", type=int, default=YOLO_PATIENCE,
                         help="early-stopping patience in epochs; 0 = off")

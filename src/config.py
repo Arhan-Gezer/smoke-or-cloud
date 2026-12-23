@@ -40,19 +40,19 @@ YOLO_VAL_FRACTION = 0.15  # carved out of yolo_train by (camera, day) groups
 # Start from COCO weights. Do NOT start from Pyronear's published smoke models:
 # they were trained on Pyronear data and would leak into our test split.
 YOLO_MODEL_WEIGHTS = "yolo11s.pt"
-YOLO_IMG_SIZE = 640
+YOLO_IMG_SIZE = 1024       # 640 until 22.12.2026; small, distant plumes need the pixels (DESIGN.md K31)
 YOLO_CONF_THRESHOLD = 0.15  # low on purpose: high recall, the verifier removes false alarms
 YOLO_IOU_NMS = 0.45
 # Early stopping off (0 = never stop early). The validation set is small and noisy; with
 # patience 7 the 20.12.2026 run stopped at epoch 13, before the last 10 epochs where
 # Ultralytics turns mosaic augmentation off (close_mosaic=10) and the model usually gains.
 YOLO_PATIENCE = 0
-# Keep smoke-free images out of YOLO training so YOLO still proposes cloud/fog
-# boxes and Stage 2 has real false alarms to learn from.
-YOLO_INCLUDE_NEGATIVES = False
+# Smoke-free images are part of YOLO training since 22.12.2026 (DESIGN.md K31): fewer false alarms at
+# the source. Stage 2 still gets 994 false alarms from the lgbm_train towers to learn from.
+YOLO_INCLUDE_NEGATIVES = True
 
 # A candidate is true smoke if it overlaps a ground-truth box by at least this IoU.
 IOU_MATCH_THRESHOLD = 0.30
 # Boxes under this share of the image area count as "small" in the coverage report:
-# 0.05 % of 1280x720 is about 21x21 px, about 10x10 px once YOLO resizes to 640.
+# 0.05 % of 1280x720 is about 21x21 px, about 17x17 px once YOLO resizes to 1024.
 SMALL_BOX_AREA_FRAC = 0.0005

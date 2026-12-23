@@ -23,51 +23,51 @@ image ──► YOLO11s (conf ≥ 0.15) ──► candidate boxes ──► clas
 |---|---|
 | Data download (Pyro-SDIS v2.0, FIgLib sample) | done on Colab; archive on Drive |
 | Splits by tower (`splits/manifest.csv`, 16,292 images, 26 Pyro-SDIS towers; all of FIgLib in `test`) | committed, last changed on 20.12.2026 (see Splits); do not regenerate |
-| Stage 1: YOLO training and candidate extraction (prints candidate coverage) | trained on 21.12.2026 with the corrected split; results in `docs/deneyler.md` |
+| Stage 1: YOLO training and candidate extraction (prints candidate coverage) | trained again on 22.12.2026 at 1024 pixels for 50 epochs, with smoke-free images (DESIGN.md K31) |
 | Stage 2: 28 classical features, LightGBM verifier | ported, four feature bugs fixed (below); threshold chosen by box-level F1 like the YOLO baseline (21.12.2026) |
 | Extra feature groups (`src/features/`) | sky mask, horizon and ground contact, transmission map, box-vs-ring histogram distances: done (10 features, #10–#13) |
 | Evaluation against a tuned YOLO baseline | rewritten; image-level confusion per source, FIgLib by minutes after ignition, ablation table (#18, #19) |
 | Main verifier and cascade | `--ablation` picks the main verifier by out-of-fold box F1 and tunes the cascade "keep if YOLO is sure or the verifier says smoke"; a third threshold matches the recall of the tuned YOLO on the training towers (DESIGN.md K22, K23, K27) |
 | Figures: predictions side by side, DIP step panels | done (`src/visualize.py`, #22); CLAHE helper only (#14) |
-| Live demo window | done (`src/demo.py`, #30); runs offline on a laptop with the files in `outputs/models/` |
+| Live demo | done (`src/web_demo.py` and `web/`, #30, DESIGN.md K30): several cameras at once, one fire frame by frame, any photo; offline in the browser. `src/demo.py` is the simpler backup window |
 | Curves, same-recall comparison, gain and SHAP importance | done (`src/plots.py`, #20, #21) |
 | Rule baseline (no learning): reject boxes above the horizon | done (`rule_horizon` row in `evaluate.py`, #35) |
 | Failure cases and where the errors come from | done (`src/failures.py`, #23); categories are filled in by hand |
 | 95 % intervals by tower, paired against the baseline | done (`src/uncertainty.py`) |
-| Camera memory: no alarm for what already stood there in the last frames; weak boxes are remembered, and an alarm needs a real pixel change | done (`src/memory.py`, `src/motion.py`, #37, DESIGN.md K28, K29); measured on the FIgLib sequences |
+| Crop CNN: a small network looks at the box and its surroundings, YOLO and the CNN decide together | done (`src/crop_cnn.py`, #36, DESIGN.md K33) |
+| Camera memory: no alarm for what already stood there in the last frames | done (`src/memory.py`, `src/motion.py`, #37, DESIGN.md K28, K29, K32); measured on the FIgLib sequences |
 | Report and slides | drafts in `docs/report/` and `docs/slides/` |
 
 ## Results
 
 Test set: 2,475 Pyro-SDIS images from 8 unseen towers and 3,914 FIgLib frames from 33 sites. Every
 threshold was chosen on the verifier's training towers. False alarms: share of smoke-free images with
-at least one box. Full log: `docs/deneyler.md` (22.12.2026, run with 38 features).
+at least one box. Full log: `docs/deneyler.md` (22 and 23.12.2026, YOLO at 1024 pixels).
 
 | Method | Precision | Recall | F1 | False alarms Pyro-SDIS | False alarms FIgLib |
 |---|---|---|---|---|---|
-| YOLO, conf ≥ 0.15 | 0.418 | 0.635 | 0.504 | 53.7 % | 37.9 % |
-| YOLO, tuned (conf ≥ 0.32) | 0.570 | 0.501 | 0.533 | 33.5 % | 15.9 % |
-| Tuned YOLO + horizon rule | 0.588 | 0.489 | 0.534 | 30.1 % | 14.0 % |
-| Verifier alone | 0.482 | 0.598 | 0.534 | 41.7 % | 25.6 % |
-| Verifier at YOLO's training recall | 0.520 | 0.565 | 0.542 | 36.1 % | 21.0 % |
-| Cascade | 0.570 | 0.502 | 0.534 | 33.5 % | 15.9 % |
+| First YOLO (640 px), tuned | 0.570 | 0.501 | 0.533 | 33.5 % | 15.9 % |
+| YOLO (1024 px), tuned (conf ≥ 0.19) | 0.636 | 0.559 | 0.595 | 18.2 % | 13.0 % |
+| Tuned YOLO + horizon rule | 0.645 | 0.542 | 0.589 | 17.0 % | 11.8 % |
+| DIP verifier at YOLO's training recall | 0.617 | 0.597 | 0.607 | 19.8 % | 14.7 % |
+| Cascade | 0.635 | 0.564 | 0.597 | 18.2 % | 13.1 % |
+| **YOLO + crop CNN** | 0.670 | 0.574 | **0.619** | 16.4 % | 10.6 % |
 
-Looking at single images, no method clearly beats the tuned YOLO: the cascade keeps one box more than
-YOLO, and the F1 differences of the other rows are inside their intervals. At the same recall (0.50)
-the verifier lowers false alarms on the Pyro-SDIS towers from 33.7 % to 25.7 %; on FIgLib they fall
-from 16.2 % to 13.1 %, but detection falls too (48.0 % to 39.9 %).
+Only the crop CNN beats the tuned YOLO clearly (F1 +0.024, 95 % interval +0.013 to +0.039); it finds
+2.2 points less smoke on FIgLib. The DIP verifier no longer changes F1 with the stronger YOLO, but at the
+same recall (0.50) it still lowers false alarms on the Pyro-SDIS towers from 15.4 % to 12.4 %.
 
 **Camera memory** compares a new box with the same place in the last three frames. Measured on 16 FIgLib
-sites (107 fires) that were not used to choose its threshold; the first three frames of every sequence
-only fill the memory and are left out for both methods:
+sites (107 fires) that were not used to choose the thresholds. Both methods got the same limit: at most
+10 % of the tuning sequences with a false alarm. The first three frames only fill the memory:
 
 | Method | Frames with a false alarm | Sequences with a false alarm | Fires found within 10 min | within 40 min |
 |---|---|---|---|---|
-| YOLO, tuned | 18.4 % | 37.7 % | 67.3 % | 81.3 % |
-| YOLO + camera memory | 9.1 % | 27.4 % | 64.5 % | 86.0 % |
+| YOLO (conf ≥ 0.44) | 4.6 % | 9.4 % | 47.7 % | 68.2 % |
+| **YOLO + camera memory** | 3.1 % | 10.4 % | **56.1 %** | **76.6 %** |
 
-Both drops in false alarms are clear (their 95 % intervals over sites exclude zero); the differences in
-fires found are not. The rule was added after the first test results were known.
+The gain in fires found is clear (+8.4 points, interval +2.5 to +15.1); the false alarms are not clearly
+different. The rule was added after the first test results were known; the report says what was decided when.
 
 ## Repository layout
 
@@ -86,9 +86,12 @@ src/                  pipeline code (run with plain python, no notebook needed)
   plots.py            PR and false-alarm curves, operating points, gain and SHAP importance
   failures.py         failure galleries, error sources (Stage 1 or 2)
   uncertainty.py      confidence intervals by tower, per-tower table
+  crop_cnn.py         second opinion on one box: ConvNeXt on the crop, combined with YOLO's confidence
   memory.py           camera memory: the same place in the last frames (FIgLib sequences)
   motion.py           frame registration and subtraction: did this place really change?
-  demo.py             live demo window (tkinter): pick a photo, see each candidate's decision, click for why
+  web_demo.py         live demo in the browser: watch room, one fire, check a photo; builds the fire packages
+  demo.py             backup demo window (tkinter): pick a photo, see each candidate's decision, click for why
+web/                  page of the browser demo (no library, no network; Barlow typeface, OFL)
 scripts/
   download_pyro_sdis.py
   download_figlib.py
@@ -170,6 +173,7 @@ python src/plots.py                          # curves, operating points, importa
 python src/visualize.py --predictions 12 --dip-panel-auto 4   # figures/predictions, figures/dip_panel
 python src/failures.py                       # failure galleries; fill in category in metrics/failure_cases.csv
 python src/uncertainty.py                    # confidence intervals by tower
+python src/crop_cnn.py --train               # crop CNN (GPU, about 30 min), then its test results
 python src/memory.py --collect               # once per YOLO model: weak boxes and pixel change on the FIgLib frames
 python src/memory.py                         # camera memory: tuning, tables, figures
 python scripts/horizon_check.py              # horizon accuracy on 27 hand-annotated frames
@@ -178,6 +182,9 @@ python scripts/horizon_check.py              # horizon accuracy on 27 hand-annot
 Live demo on a laptop (no internet needed once the models are copied into `outputs/models/`):
 
 ```bash
+python src/web_demo.py --build california outputs/demo/sequences --title "Southern California"   # once per YOLO model
+python src/web_demo.py          # opens the browser; space: play/pause, arrows: one picture, 1 2 3: YOLO / stricter / ours
+
 python src/demo.py --check      # lists missing model files
 python src/demo.py              # photos from outputs/demo/; arrows: next/previous, space: YOLO alone
 python src/demo.py --sequence outputs/demo/sequences/<name>   # one FIgLib fire frame by frame: YOLO alone against our system

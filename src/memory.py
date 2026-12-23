@@ -38,9 +38,9 @@ Compared methods:
   yolo_tuned   an alarm on every box with confidence >= the threshold tuned on lgbm_train
   yolo_hold    the same, and a running alarm is held (what holding alone does)
   memory       the novelty rule without holding
-  memory_hold  novelty and holding
+  memory_hold  novelty and holding: the final system (FINAL, DESIGN.md K32)
   memory_weak  the same with weak boxes
-  memory_full  weak boxes and pixel change: the final system
+  memory_full  weak boxes and pixel change; helped the first YOLO, no clear gain with the 1024 px one
 
 Writes metrics/memory_table.csv, metrics/memory_ci.csv, metrics/memory_curve.csv,
 metrics/memory.json, figures/memory_curve.png and figures/memory_timeline.png.
@@ -64,6 +64,7 @@ WITHIN_MIN = (5, 10, 20, 40)
 TUNING, HELD_OUT = "tuning", "held_out"
 METHODS = ("yolo_tuned", "yolo_hold", "memory", "memory_hold", "memory_weak", "memory_full")
 WEAK_METHODS = ("memory_weak", "memory_full")      # these read the table with the weak boxes
+FINAL = "memory_hold"
 WEAK_CONF, WEAK_MEMORY, WEAK_HOLD = 0.05, 0.05, 0.10
 PIXEL_RATIO = 1.2
 BUDGET = 0.10
@@ -350,7 +351,6 @@ def main(draws=2000):
         print(f"{weak_path} is missing: run python src/memory.py --collect for the weak boxes and the pixel change")
     tables = build_tables(frames, preds[preds["source"] == "figlib"], pd.read_csv(weak_path) if weak_path.exists() else None)
     methods = [m for m in METHODS if "weak" in tables or m not in WEAK_METHODS]
-    final = methods[-1]
 
     limit = measure(frames, tables["strong"], "yolo_tuned", t_yolo, TUNING)["false_sequences"]
     settings = {"as_yolo": {"yolo_tuned": t_yolo}, "budget": {}}
@@ -374,7 +374,7 @@ def main(draws=2000):
     result.round(4).to_csv(METRICS_DIR / "memory_table.csv", index=False)
     ci.round(4).to_csv(METRICS_DIR / "memory_ci.csv", index=False)
     curve.round(4).to_csv(METRICS_DIR / "memory_curve.csv", index=False)
-    info = {"memory_frames": MEMORY_FRAMES, "final": final, "thresholds": settings, "budget": BUDGET,
+    info = {"memory_frames": MEMORY_FRAMES, "final": FINAL, "thresholds": settings, "budget": BUDGET,
             "weak": {"conf": WEAK_CONF, "memory_from": WEAK_MEMORY, "hold_from": WEAK_HOLD}, "pixel_ratio": PIXEL_RATIO,
             "rule": "lowest threshold on the tuning sites whose share of sequences with a false alarm stays within "
                     "that of yolo_tuned (as_yolo) or within the budget",
@@ -397,7 +397,7 @@ def main(draws=2000):
         return t.loc[decide(t, m, settings[name][m]), "rel_path"]
     plot_timeline(frames, {f"YOLO alone, confidence >= {t_yolo:.2f}": alarms("as_yolo", "yolo_tuned"),
                            f"YOLO alone, confidence >= {settings['budget']['yolo_tuned']:.2f}": alarms("budget", "yolo_tuned"),
-                           "Our system, same false-alarm budget": alarms("budget", final)}, FIGURES_DIR / "memory_timeline.png")
+                           "Our system, same false-alarm budget": alarms("budget", FINAL)}, FIGURES_DIR / "memory_timeline.png")
     return result
 
 

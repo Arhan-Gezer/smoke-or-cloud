@@ -138,7 +138,7 @@ def write_sequence(folder, seconds=SECONDS, smoke_from=300):
 def played(tmp_path):
     """A hill in every frame and smoke 5 and 9 minutes after ignition."""
     frames = demo.sequence_frames(write_sequence(tmp_path / "dizi_görüntü"))
-    model = FrameYolo([[(HILL, 0.6)] for _ in range(8)] + [[(HILL, 0.6), (SMOKE, 0.5)], [(HILL, 0.6), (SMOKE, 0.12)]])
+    model = FrameYolo([[(HILL, 0.6)] for _ in range(8)] + [[(HILL, 0.6), (SMOKE, 0.5)], [(HILL, 0.6), (SMOKE, 0.18)]])
     seen = []
     tables = demo.analyse_sequence(frames, model, lambda done, total: seen.append((done, total)))
     return frames, demo.sequence_decisions(tables, THRESHOLDS), model, seen
@@ -159,10 +159,10 @@ def test_sequence_thresholds_come_from_memory_json(tmp_path):
     path = tmp_path / "memory.json"
     with pytest.raises(FileNotFoundError, match="memory.py"):
         demo.sequence_thresholds(path)
-    info = {"thresholds": {"budget": {"memory_full": 0.21, "yolo_tuned": 0.55}, "as_yolo": {"yolo_tuned": 0.33, "memory_full": 0.02}}}
+    info = {"thresholds": {"budget": {memory.FINAL: 0.21, "yolo_tuned": 0.55}, "as_yolo": {"yolo_tuned": 0.33, memory.FINAL: 0.02}}}
     path.write_text(json.dumps(info))
     assert demo.sequence_thresholds(path) == {"ours": 0.21, "tuned": 0.33, "same_budget": 0.55}
-    del info["thresholds"]["budget"]["memory_full"]      # memory.py ran without the weak boxes
+    del info["thresholds"]["budget"][memory.FINAL]
     path.write_text(json.dumps(info))
     with pytest.raises(ValueError, match="--collect"):
         demo.sequence_thresholds(path)
@@ -203,10 +203,10 @@ def test_shown_boxes_and_the_box_for_the_change_window(played):
     name = frames["rel_path"]
     assert demo.shown_boxes(decisions["tuned"], name[0], ours=False).empty
     assert demo.shown_boxes(decisions["ours"], name[0], ours=True)["alarm"].tolist() == [False]
-    held = demo.shown_boxes(decisions["ours"], name[9], ours=True)     # the weak box holds the alarm
-    assert held.set_index("yolo_conf")["alarm"].to_dict() == {0.6: False, 0.12: True}
-    weak = held.index[held["yolo_conf"] == 0.12][0]
-    assert demo.pick_box(held)["yolo_conf"] == 0.6 and demo.pick_box(held, weak)["yolo_conf"] == 0.12
+    held = demo.shown_boxes(decisions["ours"], name[9], ours=True)     # the weaker box holds the alarm
+    assert held.set_index("yolo_conf")["alarm"].to_dict() == {0.6: False, 0.18: True}
+    weak = held.index[held["yolo_conf"] == 0.18][0]
+    assert demo.pick_box(held)["yolo_conf"] == 0.6 and demo.pick_box(held, weak)["yolo_conf"] == 0.18
     assert demo.pick_box(held, selected=-1)["yolo_conf"] == 0.6 and demo.pick_box(held.iloc[:0]) is None
 
 
